@@ -104,6 +104,6 @@ venv.bak/
 
 *.qmlc
 
-# resources
-**/library_files
-**/library_data.json
+# Application resources - user data
+/resources/library_files/
+/resources/library_data.json

@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+"""
+Standard Library Management System
+
+This is the main entry point for running the application from the root directory.
+"""
 import os
 import sys
 
@@ -7,11 +12,7 @@ src_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src')
 sys.path.append(src_dir)
 
 # Import and run the application
-from main import StandardLibraryApp
-from PyQt5.QtWidgets import QApplication
+from src.main import main
 
 if __name__ == '__main__':
-    app = QApplication(sys.argv)
-    ex = StandardLibraryApp()
-    ex.show()
-    sys.exit(app.exec_()) 
+    sys.exit(main()) 
