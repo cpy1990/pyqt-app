@@ -46,9 +46,6 @@ DEFAULT_CONFIG = {
     "display": {
         "font_family": "Arial",
         "font_size": 11,
-        "scale_factor": 1.0,        # Scale factor for high DPI displays
-        "auto_scale": True,         # Automatically adjust scale based on screen
-        "high_dpi_enabled": True,   # Enable high DPI scaling
         "show_toolbar": True,
         "show_statusbar": True
     },
