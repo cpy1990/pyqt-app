@@ -7,6 +7,7 @@ including paths, configuration defaults, and other static values.
 
 import os
 import logging
+import sys
 from pathlib import Path
 
 # Application metadata
@@ -23,14 +24,22 @@ SRC_DIR = os.path.join(ROOT_DIR, "src")
 RESOURCES_DIR = os.path.join(ROOT_DIR, "resources")
 USER_DATA_DIR = os.path.expanduser(os.path.join("~", ".pyqt-app"))
 
+# Determine if we're running in a PyInstaller bundle
+# This helps us decide where to store resources
+IS_FROZEN = getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS')
+
 # Application resources
-LIBRARY_FILES_DIR = os.path.join(RESOURCES_DIR, "library_files")
-LIBRARY_DATA_FILE = os.path.join(RESOURCES_DIR, "library_data.json")
+# For files that need to persist, we use USER_DATA_DIR
+LIBRARY_FILES_DIR = os.path.join(USER_DATA_DIR, "library_files")
+LIBRARY_DATA_FILE = os.path.join(USER_DATA_DIR, "library_data.json")
+# For static resources, we still use RESOURCES_DIR
 ICONS_DIR = os.path.join(RESOURCES_DIR, "icons")
 DEFAULT_ICON = "default_icon.png"
 
 # Ensure user data directory exists
 os.makedirs(USER_DATA_DIR, exist_ok=True)
+# Ensure library files directory exists
+os.makedirs(LIBRARY_FILES_DIR, exist_ok=True)
 
 # Configuration
 CONFIG_DIR = os.path.join(USER_DATA_DIR, "config")

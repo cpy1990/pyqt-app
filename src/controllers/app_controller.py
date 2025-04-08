@@ -2,7 +2,7 @@ import os
 import shutil
 from PyQt5.QtCore import QObject, QDateTime
 
-from src.utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE
+from src.utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE, RESOURCES_DIR, IS_FROZEN
 from src.utils.file_utils import ensure_dir, read_json_file, write_json_file
 from src.utils.logger import get_logger
 from src.dialogs import AddLibraryDialog, ConfirmDialog, MessageDialog
@@ -22,8 +22,52 @@ class AppController(QObject):
         # Create the library files directory if it doesn't exist
         ensure_dir(self.data_dir)
         
+        # Check for data in old location and migrate if needed
+        self._migrate_data_if_needed()
+        
         # Load data on initialization
         self.load_data()
+    
+    def _migrate_data_if_needed(self):
+        """Migrate data from old location to new user data location if needed."""
+        try:
+            # Old data locations (inside app resources)
+            old_data_dir = os.path.join(RESOURCES_DIR, "library_files")
+            old_data_file = os.path.join(RESOURCES_DIR, "library_data.json")
+            
+            # Check if old data file exists and new one doesn't
+            if os.path.exists(old_data_file) and not os.path.exists(self.data_file):
+                logger.info("Found data in old location, migrating to new location")
+                
+                # Copy the data file
+                shutil.copy2(old_data_file, self.data_file)
+                logger.info(f"Migrated data file from {old_data_file} to {self.data_file}")
+                
+                # Read the old data to get file paths
+                old_data = read_json_file(old_data_file, default=[])
+                
+                # Copy any Excel files that exist
+                if os.path.exists(old_data_dir):
+                    for item in os.listdir(old_data_dir):
+                        old_path = os.path.join(old_data_dir, item)
+                        new_path = os.path.join(self.data_dir, item)
+                        
+                        if os.path.isfile(old_path):
+                            shutil.copy2(old_path, new_path)
+                            logger.info(f"Migrated file from {old_path} to {new_path}")
+                
+                # Update file paths in the data
+                if old_data:
+                    for library in old_data:
+                        if 'file_path' in library and library['file_path']:
+                            if old_data_dir in library['file_path']:
+                                library['file_path'] = library['file_path'].replace(old_data_dir, self.data_dir)
+                    
+                    # Save updated data
+                    write_json_file(self.data_file, old_data, indent=4)
+                    logger.info("Updated file paths in migrated data")
+        except Exception as e:
+            logger.error(f"Error during data migration: {e}")
     
     def load_data(self):
         """Load library data from JSON file."""
@@ -37,9 +81,10 @@ class AppController(QObject):
                 for library in loaded_libraries:
                     if 'file_path' in library and library['file_path']:
                         # Update paths to the new location if they still point to the old location
-                        if '/src/library_files/' in library['file_path']:
+                        old_resources_path = os.path.join(RESOURCES_DIR, "library_files")
+                        if old_resources_path in library['file_path']:
                             old_path = library['file_path']
-                            library['file_path'] = old_path.replace('/src/library_files/', '/resources/library_files/')
+                            library['file_path'] = old_path.replace(old_resources_path, self.data_dir)
                             logger.info(f"Updated path from {old_path} to {library['file_path']}")
                             
                         if not os.path.exists(library['file_path']):
@@ -58,6 +103,9 @@ class AppController(QObject):
     def save_data(self):
         """Save library data to JSON file."""
         try:
+            # Ensure directory exists before saving
+            ensure_dir(os.path.dirname(self.data_file))
+            
             write_json_file(self.data_file, self.libraries, indent=4)
             logger.info(f"Saved {len(self.libraries)} library entries")
             return True
@@ -91,6 +139,9 @@ class AppController(QObject):
             saved_file_path = os.path.join(self.data_dir, saved_file_name)
             
             try:
+                # Ensure the destination directory exists
+                ensure_dir(self.data_dir)
+                
                 # Copy the original file to our application directory
                 shutil.copy2(source_file_path, saved_file_path)
                 logger.info(f"Copied {source_file_path} to {saved_file_path}")
