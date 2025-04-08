@@ -1,11 +1,13 @@
 import sys
 from PyQt5.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QSplitter
+from PyQt5.QtWidgets import QMenuBar, QMenu, QAction, QStatusBar
 from PyQt5.QtCore import Qt
 
 from src.components.sidebar import SidebarWidget
 from src.components.library_page import LibraryPage
 from src.components.placeholder_page import PlaceholderPage
 from src.controllers.app_controller import AppController
+from src.dialogs.settings_dialog import SettingsDialog
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -32,6 +34,14 @@ class MainWindow(QMainWindow):
         self.setWindowTitle('标准库管理系统')
         self.setGeometry(100, 100, 1100, 600)
         self.setStyleSheet("background-color: #f5f7fa;")
+        
+        # Create menu bar
+        self.setup_menu_bar()
+        
+        # Create status bar
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("准备就绪")
         
         # Create central widget
         central_widget = QWidget()
@@ -82,6 +92,56 @@ class MainWindow(QMainWindow):
         
         # Set central widget
         self.setCentralWidget(central_widget)
+    
+    def setup_menu_bar(self):
+        """Set up the application menu bar."""
+        menu_bar = QMenuBar()
+        self.setMenuBar(menu_bar)
+        
+        # File menu
+        file_menu = QMenu("文件(&F)", self)
+        menu_bar.addMenu(file_menu)
+        
+        # Add file menu actions
+        exit_action = QAction("退出(&Q)", self)
+        exit_action.setShortcut("Ctrl+Q")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+        
+        # Tools menu
+        tools_menu = QMenu("工具(&T)", self)
+        menu_bar.addMenu(tools_menu)
+        
+        # Add tools menu actions
+        settings_action = QAction("设置(&S)...", self)
+        settings_action.triggered.connect(self.show_settings_dialog)
+        tools_menu.addAction(settings_action)
+        
+        # Help menu
+        help_menu = QMenu("帮助(&H)", self)
+        menu_bar.addMenu(help_menu)
+        
+        # Add help menu actions
+        about_action = QAction("关于(&A)", self)
+        about_action.triggered.connect(self.show_about_dialog)
+        help_menu.addAction(about_action)
+    
+    def show_settings_dialog(self):
+        """Show the settings dialog."""
+        settings_dialog = SettingsDialog(self)
+        settings_dialog.exec_()
+    
+    def show_about_dialog(self):
+        """Show the about dialog."""
+        from src.dialogs import MessageDialog
+        MessageDialog.information(
+            self,
+            "关于",
+            "标准库管理系统\n\n"
+            "版本: 1.0.0\n\n"
+            "该应用程序用于管理标准库文件。\n\n"
+            "© 2023 KentWu@AweMinds"
+        )
     
     def update_library_data(self):
         """Update the library page with current data."""

@@ -6,8 +6,12 @@ from src.utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE
 from src.utils.file_utils import ensure_dir, read_json_file, write_json_file
 from src.utils.logger import get_logger
 from src.dialogs import AddLibraryDialog, ConfirmDialog, MessageDialog
+from src.utils.data_manager import DataManager
+from src.utils.config_manager import ConfigManager
+from src.utils.dialog_utils import show_success
 
 logger = get_logger(__name__)
+config_manager = ConfigManager()
 
 
 class AppController(QObject):
@@ -135,11 +139,11 @@ class AppController(QObject):
             
             # Display appropriate message based on what happened
             if new_sheets_count > 0 and updated_sheets_count > 0:
-                MessageDialog.success(parent, '成功', f'已成功添加 {new_sheets_count} 个新 sheet，更新 {updated_sheets_count} 个已有 sheet')
+                show_success(f'已成功添加 {new_sheets_count} 个新 sheet，更新 {updated_sheets_count} 个已有 sheet', parent)
             elif new_sheets_count > 0:
-                MessageDialog.success(parent, '成功', f'已成功添加 {new_sheets_count} 个 sheet')
+                show_success(f'已成功添加 {new_sheets_count} 个 sheet', parent)
             else:
-                MessageDialog.success(parent, '成功', f'已成功更新 {updated_sheets_count} 个已有 sheet')
+                show_success(f'已成功更新 {updated_sheets_count} 个已有 sheet', parent)
                 
             return True, new_sheets_count, updated_sheets_count
         
@@ -179,7 +183,7 @@ class AppController(QObject):
                 try:
                     # Copy the file to the destination
                     shutil.copy2(library['file_path'], save_path)
-                    MessageDialog.success(parent, '成功', f'文件已保存至 {save_path}')
+                    show_success(f'文件已保存至 {save_path}', parent)
                     return True
                 except Exception as e:
                     MessageDialog.error(parent, '错误', f'保存文件时出错: {str(e)}')
@@ -199,7 +203,21 @@ class AppController(QObject):
             if result == confirm_dialog.Accepted:
                 del self.libraries[row]
                 self.save_data()
-                MessageDialog.success(parent, '成功', f'Sheet "{sheet_name}" 已成功删除')
+                show_success(f'Sheet "{sheet_name}" 已成功删除', parent)
                 return True
         
+        return False
+        
+    def _is_sheet_exists(self, name):
+        """Check if sheet with given name exists.
+        
+        Args:
+            name: Sheet name to check
+            
+        Returns:
+            bool: True if sheet exists, False otherwise
+        """
+        for item in self.libraries:
+            if item["name"] == name:
+                return True
         return False 
