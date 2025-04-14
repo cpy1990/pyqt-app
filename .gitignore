@@ -110,8 +110,5 @@ venv.bak/
 # Application resources - user data
 resources/*
 !resources/report_template/
-!resources/.timestamp
-!resources/users.json
-!resources/users.json.integrity
 .DS_Store
 .idea

@@ -2,9 +2,9 @@
 用户模型模块
 管理用户账号、密码、权限和有效期
 """
+import hashlib
 import json
 import os
-import hashlib
 import time
 import sys
 from datetime import datetime, timedelta
@@ -120,7 +120,7 @@ class User:
     """用户类"""
     
     # 固定的初始化时间
-    INITIALIZATION_TIME = "2025-06-15T00:00:00.0"
+    INITIALIZATION_TIME = "2025-02-15T00:00:00.0"
     
     def __init__(self, username: str, password: str, role: str = "operator", 
                  created_at: str = None, valid_months: int = 4, is_active: bool = True):
@@ -128,7 +128,7 @@ class User:
         self.password_hash = self._hash_password(password) if not password.startswith('$') else password
         self.role = role
         self.created_at = created_at or time_validator.get_secure_now().isoformat()
-        self.valid_months = 4
+        self.valid_months = valid_months
         self.is_active = is_active
     
     def _hash_password(self, password: str) -> str:
@@ -164,218 +164,49 @@ class User:
         except Exception as e:
             logger.error(f"验证用户有效期失败: {e}")
             sys.exit(0)  # 验证失败，直接退出
-    
-    def to_dict(self) -> Dict:
-        """转换为字典"""
-        return {
-            'username': self.username,
-            'password_hash': self.password_hash,
-            'role': self.role,
-            'created_at': self.created_at,
-            'valid_months': self.valid_months,
-            'is_active': self.is_active
-        }
-    
-    @classmethod
-    def from_dict(cls, data: Dict) -> 'User':
-        """从字典创建用户对象"""
-        user = cls.__new__(cls)
-        user.username = data['username']
-        user.password_hash = data['password_hash']
-        user.role = data.get('role', 'operator')
-        user.created_at = data.get('created_at')
-        user.valid_months = data.get('valid_months', 4)
-        user.is_active = data.get('is_active', True)
-        return user
 
 
 class UserManager:
     """用户管理器"""
 
-    def __init__(self, data_file: str = "users.json"):
-        self.data_file = get_resource_path(data_file)
-        self.integrity_file = self.data_file + ".integrity"  # 完整性验证文件
+    def __init__(self):
         self.users: Dict[str, User] = {}
         self.current_user: Optional[User] = None
-        self.is_tampered = False  # 标记是否检测到篡改
-        self._ensure_data_dir()
-        self._load_users()
-        if not self.is_tampered:  # 只有在没有检测到篡改时才初始化默认用户
-            self._initialize_default_users()
+        self._initialize_users()
 
-    def _ensure_data_dir(self):
-        """确保数据目录存在"""
-        data_dir = os.path.dirname(self.data_file)
-        if data_dir and not os.path.exists(data_dir):
-            os.makedirs(data_dir)
-
-    def _generate_data_hash(self, data: Dict) -> str:
-        """生成用户数据的完整性哈希"""
-        # 对关键字段进行哈希，防止篡改
-        critical_data = {}
-        for username, user_data in data.items():
-            critical_data[username] = {
-                'username': user_data.get('username'),
-                'password_hash': user_data.get('password_hash'),
-                'created_at': user_data.get('created_at'),
-                'valid_months': user_data.get('valid_months')
+    def _initialize_users(self):
+        """初始化用户 - 直接在代码中定义"""
+        # 直接在代码中定义用户信息，无法被外部修改
+        user_definitions = [
+            {
+                'username': 'admin',
+                'password': '000000',
+                'role': 'admin',
+                'valid_months': 4,
+                'is_active': True
+            },
+            {
+                'username': 'operator',
+                'password': '111111', 
+                'role': 'operator',
+                'valid_months': 4,
+                'is_active': True
             }
-        
-        # 生成确定性的哈希
-        data_str = json.dumps(critical_data, sort_keys=True, separators=(',', ':'))
-        salt = "pyqt_user_integrity_2024"
-        return hashlib.sha256(f"{salt}_{data_str}".encode()).hexdigest()
-
-    def _save_integrity_data(self, data_hash: str, timestamp: float):
-        """保存完整性验证数据"""
-        try:
-            integrity_data = {
-                'hash': data_hash,
-                'timestamp': timestamp,
-                'verification': hashlib.sha256(f"{data_hash}_{timestamp}_verify".encode()).hexdigest()
-            }
-            with open(self.integrity_file, 'w') as f:
-                json.dump(integrity_data, f)
-        except Exception as e:
-            logger.error(f"保存完整性数据失败: {e}")
-
-    def _load_integrity_data(self) -> Optional[Dict]:
-        """加载完整性验证数据"""
-        try:
-            if os.path.exists(self.integrity_file):
-                with open(self.integrity_file, 'r') as f:
-                    return json.load(f)
-        except Exception as e:
-            logger.error(f"加载完整性数据失败: {e}")
-        return None
-
-    def _verify_data_integrity(self, data: Dict) -> bool:
-        """验证用户数据完整性"""
-        try:
-            # 计算当前数据的哈希
-            current_hash = self._generate_data_hash(data)
-
-            # 加载保存的完整性数据
-            integrity_data = self._load_integrity_data()
-            if not integrity_data:
-                logger.warning("缺少完整性验证文件")
-                sys.exit(0)  # 直接退出
-
-            # 验证完整性数据本身的有效性
-            expected_verification = hashlib.sha256(
-                f"{integrity_data['hash']}_{integrity_data['timestamp']}_verify".encode()
-            ).hexdigest()
-
-            if integrity_data.get('verification') != expected_verification:
-                logger.error("完整性验证文件被篡改")
-                sys.exit(0)  # 直接退出
-
-            # 比较哈希值
-            if current_hash != integrity_data['hash']:
-                logger.error("用户数据文件被篡改，哈希值不匹配")
-                sys.exit(0)  # 直接退出
-
-            # 检查文件修改时间
-            if os.path.exists(self.data_file):
-                file_mtime = os.path.getmtime(self.data_file)
-                saved_timestamp = integrity_data['timestamp']
-
-                # 如果文件修改时间比保存的时间戳新，说明文件被修改过
-                if file_mtime > saved_timestamp + 60:  # 允许60秒误差
-                    logger.error(f"用户数据文件在完整性验证后被修改: 文件时间={file_mtime}, 验证时间={saved_timestamp}")
-                    sys.exit(0)  # 直接退出
-
-            return True
-
-        except Exception as e:
-            logger.error(f"验证数据完整性失败: {e}")
-            sys.exit(0)  # 直接退出
-
-    def _load_users(self):
-        """从文件加载用户数据"""
-        try:
-            if os.path.exists(self.data_file):
-                with open(self.data_file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-
-                # 验证数据完整性
-                if not self._verify_data_integrity(data):
-                    sys.exit(0)  # 直接退出
-
-                # 加载用户数据
-                for username, user_data in data.items():
-                    self.users[username] = User.from_dict(user_data)
-                logger.info(f"已加载 {len(self.users)} 个用户")
-        except Exception as e:
-            logger.error(f"加载用户数据失败: {e}")
-            sys.exit(0)  # 直接退出
-
-    def _handle_integrity_failure(self):
-        """处理完整性验证失败"""
-        logger.critical("检测到用户数据被篡改")
-
-        # 备份被篡改的文件作为证据
-        if os.path.exists(self.data_file):
-            backup_file = f"{self.data_file}.tampered.{int(time.time())}"
-            try:
-                import shutil
-                shutil.copy2(self.data_file, backup_file)
-                logger.info(f"已备份被篡改的文件到: {backup_file}")
-            except Exception as e:
-                logger.error(f"备份文件失败: {e}")
-
-        sys.exit(0)  # 直接退出
-
-    def _save_users(self):
-        """保存用户数据到文件"""
-        try:
-            data = {username: user.to_dict() for username, user in self.users.items()}
-
-            # 保存用户数据
-            with open(self.data_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-
-            # 生成并保存完整性验证数据
-            data_hash = self._generate_data_hash(data)
-            current_timestamp = time.time()
-            self._save_integrity_data(data_hash, current_timestamp)
-
-            logger.info(f"已保存 {len(self.users)} 个用户数据并更新完整性验证")
-        except Exception as e:
-            logger.error(f"保存用户数据失败: {e}")
-
-    def _initialize_default_users(self):
-        """初始化默认用户"""
-        default_users = [
-            ('admin', '000000', 'admin'),
-            ('operator', '111111', 'operator')
         ]
-
-        for username, password, role in default_users:
-            if username not in self.users:
-                user = User(username, password, role)
-                self.users[username] = user
-                logger.info(f"创建默认用户: {username}")
-
-        self._save_users()
+        
+        for user_def in user_definitions:
+            user = User(
+                username=user_def['username'],
+                password=user_def['password'],
+                role=user_def['role'],
+                valid_months=user_def['valid_months'],
+                is_active=user_def['is_active']
+            )
+            self.users[user_def['username']] = user
+            logger.info(f"初始化用户: {user_def['username']}")
 
     def login(self, username: str, password: str) -> tuple[bool, str]:
         """用户登录"""
-        # 首先检查是否检测到篡改
-        if self.is_tampered:
-            sys.exit(0)  # 直接退出
-        
-        # 在登录时再次验证数据完整性
-        if os.path.exists(self.data_file):
-            try:
-                with open(self.data_file, 'r', encoding='utf-8') as f:
-                    current_data = json.load(f)
-                if not self._verify_data_integrity(current_data):
-                    sys.exit(0)  # 直接退出
-            except Exception as e:
-                logger.error(f"登录时验证数据完整性失败: {e}")
-                sys.exit(0)  # 直接退出
-        
         if username not in self.users:
             logger.warning(f"登录失败: 用户不存在 - {username}")
             return False, "用户名或密码错误"
@@ -428,7 +259,6 @@ class UserManager:
 
         user = User(username, password, role, valid_months=valid_months)
         self.users[username] = user
-        self._save_users()
         logger.info(f"管理员 {self.current_user.username} 添加了用户: {username}")
         return True, "用户添加成功"
 
@@ -444,7 +274,6 @@ class UserManager:
             return False, "不能删除当前登录用户"
 
         del self.users[username]
-        self._save_users()
         logger.info(f"管理员 {self.current_user.username} 删除了用户: {username}")
         return True, "用户删除成功"
 
@@ -467,6 +296,5 @@ class UserManager:
         if 'valid_months' in kwargs:
             user.valid_months = kwargs['valid_months']
 
-        self._save_users()
         logger.info(f"管理员 {self.current_user.username} 更新了用户: {username}")
         return True, "用户信息更新成功"
