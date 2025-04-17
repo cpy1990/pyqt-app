@@ -110,3 +110,5 @@ venv.bak/
 # Application resources - user data
 /resources/library_files/
 /resources/library_data.json
+/resources
+.DS_Store

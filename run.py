@@ -15,4 +15,4 @@ sys.path.append(src_dir)
 from src.main import main
 
 if __name__ == '__main__':
-    sys.exit(main()) 
+    sys.exit(main())

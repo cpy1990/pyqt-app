@@ -6,6 +6,14 @@ import openpyxl
 
 
 class AddLibraryDialog(QDialog):
+    # Column names
+    PEAK_COL = "峰"
+    EN_NAME_COL = "英文名称"
+    CN_NAME_COL = "中文名称"
+    KOVATS_COL = "Kovats 保 留指数（35℃）"
+    LINEAR_COL = "线性保留指数"
+    RT_COL = "RT"
+    
     def __init__(self, parent=None):
         super().__init__(parent)
         self.file_path = ""
@@ -168,10 +176,172 @@ class AddLibraryDialog(QDialog):
             # 确保光标位于末尾，以便在编辑框中看到文件名部分
             self.file_path_edit.setCursorPosition(len(file_path))
     
-    def parse_excel_sheets(self):
-        """Extract sheet names from the Excel file"""
+    def validate_excel_file_size(self):
+        """Validate that the Excel file size is within limits."""
         try:
+            file_size = os.path.getsize(self.file_path)
+            max_size = 10 * 1024 * 1024  # 10MB in bytes
+            if file_size > max_size:
+                MessageDialog.error(self, '错误', f'Excel文件大小超过限制 (10MB)')
+                return False
+            return True
+        except Exception as e:
+            MessageDialog.error(self, '错误', f'检查文件大小时出错: {str(e)}')
+            return False
+
+    def validate_sheet_contents(self, sheet):
+        """Validate the contents of a sheet according to the specified rules."""
+        try:
+            # Get column indices
+            headers = [cell.value for cell in sheet[1]]
+            peak_col_idx = headers.index(self.PEAK_COL) + 1
+            en_name_col_idx = headers.index(self.EN_NAME_COL) + 1
+            cn_name_col_idx = headers.index(self.CN_NAME_COL) + 1
+            kovats_col_idx = headers.index(self.KOVATS_COL) + 1
+            linear_col_idx = headers.index(self.LINEAR_COL) + 1
+            rt_col_idx = headers.index(self.RT_COL) + 1
+            
+            # Initialize variables for validation
+            prev_peak = 0
+            kovats_values = []
+            linear_values = []
+            
+            # Iterate through each row (starting from row 2 to skip header)
+            for row_idx, row in enumerate(sheet.iter_rows(min_row=2), start=2):
+                # 1. Check peak number continuity
+                peak_value = row[peak_col_idx-1].value
+                if peak_value is not None:
+                    try:
+                        # Trim whitespace before converting to int
+                        peak_num = int(str(peak_value).strip())
+                        if peak_num != prev_peak + 1:
+                            return False, f"第{row_idx}行，{self.PEAK_COL}列：可能存在信息缺失，请核对峰序号。"
+                        prev_peak = peak_num
+                    except ValueError:
+                        return False, f"第{row_idx}行，{self.PEAK_COL}列：峰序号必须为数字。"
+                
+                # 2. Check English name
+                en_name_value = row[en_name_col_idx-1].value
+                if en_name_value is None or str(en_name_value).strip() == "":
+                    return False, f"第{row_idx}行，{self.EN_NAME_COL}列：存在空白单元格，请检查。"
+                
+                # 3. Check Chinese name
+                cn_name_value = row[cn_name_col_idx-1].value
+                if cn_name_value is None or str(cn_name_value).strip() == "":
+                    return False, f"第{row_idx}行，{self.CN_NAME_COL}列：存在空白单元格，请检查。"
+                
+                # 4 & 5. Collect Kovats and Linear values for sorting check
+                rt_value = row[rt_col_idx-1].value
+                kovats_value = row[kovats_col_idx-1].value
+                linear_value = row[linear_col_idx-1].value
+                
+                # 6. Check RT and corresponding index values
+                if rt_value is not None:
+                    try:
+                        # Trim whitespace before converting to float
+                        rt_float = float(str(rt_value).strip())
+                        if rt_float <= 20.000:
+                            if kovats_value is None or str(kovats_value).strip() == "":
+                                return False, f"第{row_idx}行：RT值小于等于20.000时，{self.KOVATS_COL}列必须有值。"
+                            if linear_value is not None and str(linear_value).strip() != "":
+                                return False, f"第{row_idx}行：RT值小于等于20.000时，{self.LINEAR_COL}列必须为空。"
+                        else:
+                            if linear_value is None or str(linear_value).strip() == "":
+                                return False, f"第{row_idx}行：RT值大于20.000时，{self.LINEAR_COL}列必须有值。"
+                            if kovats_value is not None and str(kovats_value).strip() != "":
+                                return False, f"第{row_idx}行：RT值大于20.000时，{self.KOVATS_COL}列必须为空。"
+                    except ValueError:
+                        return False, f"第{row_idx}行，{self.RT_COL}列：RT值必须为数字。"
+                
+                # Add values to lists for sorting check (only for current sheet)
+                if kovats_value is not None and str(kovats_value).strip() != "":
+                    try:
+                        kovats_values.append((float(str(kovats_value).strip()), row_idx))
+                    except ValueError:
+                        return False, f"第{row_idx}行，{self.KOVATS_COL}列：保留指数必须为数字。"
+                
+                if linear_value is not None and str(linear_value).strip() != "":
+                    try:
+                        linear_values.append((float(str(linear_value).strip()), row_idx))
+                    except ValueError:
+                        return False, f"第{row_idx}行，{self.LINEAR_COL}列：保留指数必须为数字。"
+            
+            # Check if Kovats values are sorted and unique (within current sheet only)
+            if kovats_values:
+                sorted_kovats = sorted(kovats_values, key=lambda x: x[0])
+                if kovats_values != sorted_kovats:
+                    # Find the first unsorted value
+                    for i, (val, row) in enumerate(kovats_values):
+                        if val != sorted_kovats[i][0]:
+                            return False, f"第{row}行，{self.KOVATS_COL}列：保留指数未按从小到大排序。"
+                
+                # Check for duplicate values within current sheet
+                seen = set()
+                for val, row in kovats_values:
+                    if val in seen:
+                        return False, f"第{row}行，{self.KOVATS_COL}列：保留指数存在重复值。"
+                    seen.add(val)
+            
+            # Check if Linear values are sorted and unique (within current sheet only)
+            if linear_values:
+                sorted_linear = sorted(linear_values, key=lambda x: x[0])
+                if linear_values != sorted_linear:
+                    # Find the first unsorted value
+                    for i, (val, row) in enumerate(linear_values):
+                        if val != sorted_linear[i][0]:
+                            return False, f"第{row}行，{self.LINEAR_COL}列：保留指数未按从小到大排序。"
+                
+                # Check for duplicate values within current sheet
+                seen = set()
+                for val, row in linear_values:
+                    if val in seen:
+                        return False, f"第{row}行，{self.LINEAR_COL}列：保留指数存在重复值。"
+                    seen.add(val)
+            
+            return True, ""
+            
+        except ValueError as e:
+            return False, f"找不到必要的列：{str(e)}"
+        except Exception as e:
+            return False, f"验证表格内容时出错：{str(e)}"
+
+    def parse_excel_sheets(self):
+        """Extract sheet names from the Excel file and validate sheet contents"""
+        try:
+            # First validate file size
+            if not self.validate_excel_file_size():
+                return False
+
             wb = openpyxl.load_workbook(self.file_path, read_only=True)
+            self.sheet_names = []
+            
+            # Validate each sheet
+            for sheet_name in wb.sheetnames:
+                sheet = wb[sheet_name]
+                
+                # Check row count
+                row_count = sheet.max_row
+                if row_count > 5000:
+                    MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 行数超过限制 (5000行)')
+                    return False
+                
+                # Check column count (excluding empty columns)
+                max_col = 0
+                for row in sheet.iter_rows(min_row=1, max_row=1):
+                    for cell in row:
+                        if cell.value is not None:
+                            max_col = max(max_col, cell.column)
+
+                if max_col != 20:
+                    MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 列数不符合要求 (20列)')
+                    return False
+                
+                # Validate sheet contents
+                is_valid, error_msg = self.validate_sheet_contents(sheet)
+                if not is_valid:
+                    MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" {error_msg}')
+                    return False
+            
             self.sheet_names = wb.sheetnames
             return True
         except Exception as e:
