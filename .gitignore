@@ -112,3 +112,4 @@ venv.bak/
 /resources/library_data.json
 /resources
 .DS_Store
+.idea

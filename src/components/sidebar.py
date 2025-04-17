@@ -1,66 +1,85 @@
-from PyQt5.QtWidgets import QListWidget, QWidget, QVBoxLayout
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton
+from PyQt5.QtCore import pyqtSignal
 
 
 class SidebarWidget(QWidget):
-    """Widget for the sidebar navigation."""
+    """Sidebar navigation widget."""
     
+    # Signal emitted when page selection changes
     pageChanged = pyqtSignal(int)
     
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumWidth(180)
-        self.setup_ui()
-        
-    def setup_ui(self):
-        """Set up the UI elements for the sidebar."""
-        # Create layout
-        layout = QVBoxLayout(self)
+        self.init_ui()
+    
+    def init_ui(self):
+        """Initialize the UI."""
+        # Set up layout
+        layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         
-        # Create and configure list widget
-        self.list_widget = QListWidget(self)
-        self.list_widget.addItem("导入标准库")
-        self.list_widget.addItem("导入实验数据")
-        self.list_widget.addItem("开始PONA分析")
-        self.list_widget.addItem("报告管理")
-        self.list_widget.setCurrentRow(0)
-        self.list_widget.currentRowChanged.connect(self.on_row_changed)
+        # Create navigation buttons
+        self.buttons = [
+            self.create_nav_button("导入标准库", 0),
+            self.create_nav_button("导入样品数据", 1),
+        ]
         
-        # Apply styling
-        self.setStyleSheet("background-color: white;")
-        self.list_widget.setStyleSheet("""
-            QListWidget {
+        # Add buttons to layout
+        for button in self.buttons:
+            layout.addWidget(button)
+        
+        # Add stretch to push buttons to top
+        layout.addStretch()
+        
+        # Set widget properties
+        self.setLayout(layout)
+        self.setFixedWidth(200)
+        self.setStyleSheet("""
+            QWidget {
                 background-color: white;
-                border: none;
-                font-size: 14px;
-                outline: none;
-                min-width: 180px;  /* Set minimum width instead of fixed width */
-            }
-            QListWidget::item {
-                height: 50px;
-                padding-left: 15px;
-                border-bottom: 1px solid #eeeeee;
-            }
-            QListWidget::item:selected {
-                background-color: #edf5ff;
-                color: #4a86e8;
-                font-weight: bold;
-                border-left: 4px solid #4a86e8;
-            }
-            QListWidget::item:hover:!selected {
-                background-color: #f6f9ff;
+                border-right: 1px solid #e0e0e0;
             }
         """)
         
-        layout.addWidget(self.list_widget)
-        
-    def on_row_changed(self, index):
-        """Handle row changes in the list widget."""
-        self.pageChanged.emit(index)
-        
-    def select_page(self, index):
-        """Select a specific page by index."""
-        if 0 <= index < self.list_widget.count():
-            self.list_widget.setCurrentRow(index) 
+        # Set initial selection
+        self.set_selected(0)
+    
+    def create_nav_button(self, text, index):
+        """Create a navigation button."""
+        button = QPushButton(text)
+        button.setFixedHeight(50)
+        button.clicked.connect(lambda: self.on_button_clicked(index))
+        button.setStyleSheet("""
+            QPushButton {
+                border: none;
+                border-left: 4px solid transparent;
+                text-align: left;
+                padding-left: 20px;
+                background: transparent;
+                color: #666;
+                font-size: 14px;
+            }
+            QPushButton:hover {
+                background-color: #f5f7fa;
+                color: #333;
+            }
+            QPushButton[selected="true"] {
+                background-color: #f5f7fa;
+                border-left-color: #4a86e8;
+                color: #4a86e8;
+            }
+        """)
+        return button
+    
+    def set_selected(self, index):
+        """Set the selected button."""
+        for i, button in enumerate(self.buttons):
+            button.setProperty("selected", i == index)
+            button.style().unpolish(button)
+            button.style().polish(button)
+    
+    def on_button_clicked(self, index):
+        """Handle button clicks."""
+        self.set_selected(index)
+        self.pageChanged.emit(index) 

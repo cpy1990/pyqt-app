@@ -7,6 +7,7 @@ from src.components.library_page import LibraryPage
 from src.components.placeholder_page import PlaceholderPage
 from src.controllers.app_controller import AppController
 from src.utils.logger import get_logger
+from .sample_import_view import SampleImportView
 
 logger = get_logger(__name__)
 
@@ -53,21 +54,17 @@ class MainWindow(QMainWindow):
         
         # Create pages
         self.library_page = LibraryPage()
+        self.sample_import_page = SampleImportView()
+
+        # Connect library page signals
         self.library_page.addButtonClicked.connect(self.on_add_library_clicked)
         self.library_page.downloadLibrary.connect(self.on_download_library)
         self.library_page.deleteLibrary.connect(self.on_delete_library)
         
-        # Create placeholder pages
-        self.experiment_page = PlaceholderPage("导入实验数据")
-        self.analysis_page = PlaceholderPage("开始PONA分析")
-        self.report_page = PlaceholderPage("报告管理")
-        
         # Add pages to stacked widget
         self.stacked_widget.addWidget(self.library_page)
-        self.stacked_widget.addWidget(self.experiment_page)
-        self.stacked_widget.addWidget(self.analysis_page)
-        self.stacked_widget.addWidget(self.report_page)
-        
+        self.stacked_widget.addWidget(self.sample_import_page)
+
         # Add widgets to splitter
         self.splitter.addWidget(self.sidebar)
         self.splitter.addWidget(self.stacked_widget)
@@ -83,13 +80,13 @@ class MainWindow(QMainWindow):
         # Set central widget
         self.setCentralWidget(central_widget)
     
-    def update_library_data(self):
-        """Update the library page with current data."""
-        self.library_page.update_data(self.controller.get_libraries())
-    
     def on_page_changed(self, index):
         """Handle page changes from sidebar."""
         self.stacked_widget.setCurrentIndex(index)
+    
+    def update_library_data(self):
+        """Update the library page with current data."""
+        self.library_page.update_data(self.controller.get_libraries())
     
     def on_add_library_clicked(self):
         """Handle add library button click."""
