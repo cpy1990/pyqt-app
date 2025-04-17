@@ -8,6 +8,7 @@ from src.components.placeholder_page import PlaceholderPage
 from src.controllers.app_controller import AppController
 from src.utils.logger import get_logger
 from .sample_import_view import SampleImportView
+from .pona_analysis_view import PONAAnalysisView
 
 logger = get_logger(__name__)
 
@@ -55,6 +56,8 @@ class MainWindow(QMainWindow):
         # Create pages
         self.library_page = LibraryPage()
         self.sample_import_page = SampleImportView()
+        self.pona_analysis_page = PONAAnalysisView()
+        self.reports_page = PlaceholderPage("报告管理")
 
         # Connect library page signals
         self.library_page.addButtonClicked.connect(self.on_add_library_clicked)
@@ -64,6 +67,8 @@ class MainWindow(QMainWindow):
         # Add pages to stacked widget
         self.stacked_widget.addWidget(self.library_page)
         self.stacked_widget.addWidget(self.sample_import_page)
+        self.stacked_widget.addWidget(self.pona_analysis_page)
+        self.stacked_widget.addWidget(self.reports_page)
 
         # Add widgets to splitter
         self.splitter.addWidget(self.sidebar)

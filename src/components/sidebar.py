@@ -23,6 +23,8 @@ class SidebarWidget(QWidget):
         self.buttons = [
             self.create_nav_button("导入标准库", 0),
             self.create_nav_button("导入样品数据", 1),
+            self.create_nav_button("开始PONA分析", 2),
+            self.create_nav_button("报告管理", 3),
         ]
         
         # Add buttons to layout
@@ -65,9 +67,9 @@ class SidebarWidget(QWidget):
                 color: #333;
             }
             QPushButton[selected="true"] {
-                background-color: #f5f7fa;
-                border-left-color: #4a86e8;
-                color: #4a86e8;
+                background-color: #f0f7ff;
+                border-left-color: #4990e2;
+                color: #4990e2;
             }
         """)
         return button
