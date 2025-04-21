@@ -262,7 +262,7 @@ class PONAAnalysisView(QWidget):
         # Create main layout
         main_layout = QVBoxLayout()
         main_layout.setContentsMargins(30, 30, 30, 30)
-        main_layout.setSpacing(20)
+        main_layout.setSpacing(10)  # Reduce overall spacing
 
         # Create horizontal layout for dropdowns
         dropdowns_layout = QHBoxLayout()
@@ -282,12 +282,13 @@ class PONAAnalysisView(QWidget):
         self.sample_combo = CustomDropdown()
         # 连接重新加载数据信号
         self.sample_combo.requestReloadData.connect(self.load_samples)
+        self.sample_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
         self.sample_combo.setFixedSize(400, 32)
         
         left_section.addWidget(sample_label)
         left_section.addWidget(self.sample_combo)
-        left_section.addStretch()
-
+        left_section.addStretch()  # Restore the stretch
+        
         # Create right dropdown section (Library)
         right_section = QVBoxLayout()
         right_section.setSpacing(10)
@@ -302,11 +303,12 @@ class PONAAnalysisView(QWidget):
         self.library_combo = CustomDropdown()
         # 连接重新加载数据信号
         self.library_combo.requestReloadData.connect(self.load_libraries)
+        self.library_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
         self.library_combo.setFixedSize(400, 32)
 
         right_section.addWidget(library_label)
         right_section.addWidget(self.library_combo)
-        right_section.addStretch()
+        right_section.addStretch()  # Restore the stretch
 
         # Add sections to dropdowns layout
         dropdowns_layout.addLayout(left_section)
@@ -314,11 +316,15 @@ class PONAAnalysisView(QWidget):
         dropdowns_layout.addStretch()
 
         main_layout.addLayout(dropdowns_layout)
+        
+        # Add analyze button right after the dropdowns with minimal spacing
+        main_layout.addSpacing(30)  # Add a small fixed space instead of a stretch
 
         # Add analyze button
-        analyze_btn = QPushButton("开始PONA分析")
-        analyze_btn.setFixedSize(200, 40)
-        analyze_btn.setStyleSheet("""
+        self.analyze_btn = QPushButton("开始PONA分析")  # Changed to instance variable so we can access it
+        self.analyze_btn.setFixedSize(200, 40)
+        self.analyze_btn.setEnabled(False)  # Initially disabled
+        self.analyze_btn.setStyleSheet("""
             QPushButton {
                 background-color: #4990e2;
                 color: white;
@@ -333,17 +339,25 @@ class PONAAnalysisView(QWidget):
             QPushButton:pressed {
                 background-color: #2a66c8;
             }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #888888;
+            }
         """)
 
         # Create button container for center alignment
         btn_container = QWidget()
         btn_layout = QHBoxLayout()
+        btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.addStretch()
-        btn_layout.addWidget(analyze_btn)
+        btn_layout.addWidget(self.analyze_btn)
         btn_layout.addStretch()
         btn_container.setLayout(btn_layout)
 
         main_layout.addWidget(btn_container)
+        
+        # Add a stretch after the button to push everything up
+        main_layout.addStretch(10)
         
         # Set widget background color
         self.setStyleSheet("""
@@ -357,6 +371,13 @@ class PONAAnalysisView(QWidget):
         # Load data into combo boxes
         self.load_samples()
         self.load_libraries()
+
+    def check_button_state(self, *args):
+        """Enable the analyze button only when both dropdowns have selections"""
+        if self.sample_combo.currentData is not None and self.library_combo.currentData is not None:
+            self.analyze_btn.setEnabled(True)
+        else:
+            self.analyze_btn.setEnabled(False)
 
     def load_samples(self):
         """Load samples into the sample combo box"""
@@ -399,6 +420,9 @@ class PONAAnalysisView(QWidget):
             self.sample_combo.currentData = None
             self.sample_combo.input.setText("请选择...")
 
+        # If the selection changed, check if we need to update the button state
+        self.check_button_state()
+
     def load_libraries(self):
         """Load libraries into the library combo box"""
         # 保存当前选中的数据，以便在重新加载后尝试恢复选择
@@ -432,6 +456,9 @@ class PONAAnalysisView(QWidget):
             self.library_combo.currentData = None
             self.library_combo.input.setText("请选择...")
 
+        # If the selection changed, check if we need to update the button state
+        self.check_button_state()
+
     def preset_sample(self, sample_id):
         """预设选择特定样品ID"""
         # 先确保加载最新的样品数据
@@ -450,6 +477,8 @@ class PONAAnalysisView(QWidget):
                 self.sample_combo.currentText = item.text()
                 self.sample_combo.currentData = sample_id
                 self.sample_combo.input.setText(item.text())
+                # 更新按钮状态
+                self.check_button_state()
                 return True
                 
         return False 
