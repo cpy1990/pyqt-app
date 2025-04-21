@@ -1,9 +1,11 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                            QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
-                           QDesktopWidget)
+                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect
 from src.models.sample_data import SampleData
 from src.utils.data_manager import DataManager
+import pandas as pd
+import os
 
 class CustomDropdown(QWidget):
     itemSelected = pyqtSignal(str, object)  # 信号：当选择改变时发出
@@ -251,11 +253,96 @@ class CustomDropdown(QWidget):
             # 其他键默认处理（如上下键导航）
             super(QListWidget, self.listWidget).keyPressEvent(event)
 
+class TableCellDropdown(CustomDropdown):
+    """A custom dropdown for use in table cells"""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(36)  # Adjust height to better fit table cell
+        
+        # Make sure the popup has the exact same style as the parent class
+        self.popup.setStyleSheet("""
+            QWidget {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                background-color: white;
+            }
+        """)
+        
+        # Ensure the list widget has exactly the same style as in the parent class
+        self.listWidget.setStyleSheet("""
+            QListWidget {
+                border: none;
+                background-color: white;
+                outline: none;
+            }
+            QListWidget::item {
+                height: 28px;
+                padding-left: 10px;
+                color: #333333;
+            }
+            QListWidget::item:hover {
+                background: #ecf5ff;
+            }
+            QListWidget::item:selected {
+                background: #edf5ff;
+                color: #409eff;
+            }
+            QScrollBar:vertical {
+                border: none;
+                background-color: #f0f0f0;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background-color: #c0c0c0;
+                min-height: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        """)
+    
+    def showList(self):
+        """Override to adjust popup position for table cell usage"""
+        if self.listWidget.count() == 0:
+            return
+        
+        # Update popup position to open above the cell if near bottom of screen
+        inputGlobalRect = QRect(
+            self.input.mapToGlobal(QPoint(0, 0)),
+            self.input.size()
+        )
+        
+        # Position and show popup
+        self.updatePopupGeometry()
+        self.popup.show()
+        self.popup.raise_()
+        self.listWidget.setFocus()
+
 class PONAAnalysisView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sample_data = SampleData()
         self.data_manager = DataManager()
+        
+        # Define reference peaks and their carbon numbers
+        self.reference_peaks = [
+            "正丙烷", "正丁烷", "正戊烷", "正己烷", "正庚烷", "正辛烷", "正壬烷", "正癸烷",
+            "十一烷", "十二烷", "十三烷", "十四烷", "十五烷"
+        ]
+        self.carbon_numbers = {
+            "正丙烷": 3, "正丁烷": 4, "正戊烷": 5, "正己烷": 6, "正庚烷": 7, "正辛烷": 8, 
+            "正壬烷": 9, "正癸烷": 10, "十一烷": 11, "十二烷": 12, "十三烷": 13, 
+            "十四烷": 14, "十五烷": 15
+        }
+        
         self.init_ui()
 
     def init_ui(self):
@@ -315,15 +402,20 @@ class PONAAnalysisView(QWidget):
         dropdowns_layout.addLayout(right_section)
         dropdowns_layout.addStretch()
 
-        main_layout.addLayout(dropdowns_layout)
+        # Create dropdown container with fixed size policy
+        dropdown_container = QWidget()
+        dropdown_container.setLayout(dropdowns_layout)
+        dropdown_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        main_layout.addWidget(dropdown_container)
         
         # Add analyze button right after the dropdowns with minimal spacing
-        main_layout.addSpacing(30)  # Add a small fixed space instead of a stretch
+        main_layout.addSpacing(15)  # Reduced spacing
 
         # Add analyze button
-        self.analyze_btn = QPushButton("开始PONA分析")  # Changed to instance variable so we can access it
+        self.analyze_btn = QPushButton("开始PONA分析")
         self.analyze_btn.setFixedSize(200, 40)
         self.analyze_btn.setEnabled(False)  # Initially disabled
+        self.analyze_btn.clicked.connect(self.start_analysis)  # Connect click signal
         self.analyze_btn.setStyleSheet("""
             QPushButton {
                 background-color: #4990e2;
@@ -344,20 +436,65 @@ class PONAAnalysisView(QWidget):
                 color: #888888;
             }
         """)
+        
+        # Add mark as completed button
+        self.complete_btn = QPushButton("标记完成")
+        self.complete_btn.setFixedSize(200, 40)
+        self.complete_btn.setEnabled(False)  # Initially disabled
+        self.complete_btn.clicked.connect(self.mark_as_completed)  # Connect click signal
+        self.complete_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4990e2;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton:pressed {
+                background-color: #2a66c8;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #888888;
+            }
+        """)
 
-        # Create button container for center alignment
+        # Create button container for center alignment with fixed size policy
         btn_container = QWidget()
-        btn_layout = QHBoxLayout()
+        btn_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        btn_layout = QHBoxLayout(btn_container)
         btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.addStretch()
         btn_layout.addWidget(self.analyze_btn)
+        btn_layout.addSpacing(20)  # Add space between buttons
+        btn_layout.addWidget(self.complete_btn)
         btn_layout.addStretch()
-        btn_container.setLayout(btn_layout)
 
         main_layout.addWidget(btn_container)
+        main_layout.addSpacing(15)  # Add small space after button
         
-        # Add a stretch after the button to push everything up
-        main_layout.addStretch(10)
+        # Add container for results table
+        self.results_container = QWidget()
+        self.results_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        results_layout = QVBoxLayout(self.results_container)
+        results_layout.setContentsMargins(0, 0, 0, 0)  # Remove margins
+        
+        # Create table for results
+        self.results_table = QTableWidget()
+        self.results_table.setVisible(False)  # Initially hidden
+        
+        # Set the table to expand to fill available space
+        self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        
+        # Apply styling to the results table
+        self.setup_results_table()
+        
+        results_layout.addWidget(self.results_table)
+        main_layout.addWidget(self.results_container, 1)  # Give it a stretch factor of 1
         
         # Set widget background color
         self.setStyleSheet("""
@@ -376,8 +513,11 @@ class PONAAnalysisView(QWidget):
         """Enable the analyze button only when both dropdowns have selections"""
         if self.sample_combo.currentData is not None and self.library_combo.currentData is not None:
             self.analyze_btn.setEnabled(True)
+            # Enable complete button only if results are visible
+            self.complete_btn.setEnabled(self.results_table.isVisible())
         else:
             self.analyze_btn.setEnabled(False)
+            self.complete_btn.setEnabled(False)
 
     def load_samples(self):
         """Load samples into the sample combo box"""
@@ -482,3 +622,243 @@ class PONAAnalysisView(QWidget):
                 return True
                 
         return False 
+
+    def start_analysis(self):
+        """Start PONA analysis using the selected sample and library"""
+        if self.sample_combo.currentData is None or self.library_combo.currentData is None:
+            return
+        
+        sample_id = self.sample_combo.currentData
+        library_index = self.library_combo.currentData
+        
+        # Get selected sample
+        all_samples = self.sample_data.get_samples(reload=False)
+        selected_sample = None
+        for sample in all_samples:
+            if sample['id'] == sample_id:
+                selected_sample = sample
+                break
+        
+        if not selected_sample:
+            return
+        
+        # Load integration results from the Excel file
+        excel_path = selected_sample.get('file_path')
+        if not excel_path or not os.path.exists(excel_path):
+            return
+        
+        self.display_integration_results(excel_path)
+    
+    def display_integration_results(self, excel_path):
+        """Display integration results from the Excel file"""
+        try:
+            # Read the "积分结果" sheet
+            df = pd.read_excel(excel_path, sheet_name="积分结果")
+            
+            # Clear existing data
+            self.results_table.clear()
+            self.results_table.setRowCount(0)
+            
+            # Set up columns based on DataFrame plus our additional columns
+            num_columns = len(df.columns) + 2  # Add two columns for reference peak and carbon number
+            self.results_table.setColumnCount(num_columns)
+            
+            # Set up headers
+            headers = []
+            for col in df.columns:
+                headers.append(str(col))
+            headers.extend(["参考峰", "碳数"])  # Add our new column headers
+            self.results_table.setHorizontalHeaderLabels(headers)
+            
+            # Populate table with data
+            for row_index, row_data in df.iterrows():
+                row_position = self.results_table.rowCount()
+                self.results_table.insertRow(row_position)
+                
+                # Fill data from DataFrame
+                for col_index, value in enumerate(row_data):
+                    # Convert peak number (first column) to integer if it has decimal point
+                    if col_index == 0 and isinstance(value, (int, float)):
+                        item = QTableWidgetItem(str(int(value)))
+                    else:
+                        item = QTableWidgetItem(str(value))
+                    item.setTextAlignment(Qt.AlignCenter)  # Center align the text
+                    self.results_table.setItem(row_position, col_index, item)
+                
+                # Add reference peak dropdown using CustomDropdown
+                ref_peak_dropdown = TableCellDropdown(self.results_table)
+                
+                # Add items to the dropdown
+                for peak in self.reference_peaks:
+                    ref_peak_dropdown.addItem(peak, peak)
+                
+                # Store row position for updating carbon number
+                ref_peak_dropdown.row = row_position
+                
+                # Connect signal to update carbon number
+                ref_peak_dropdown.itemSelected.connect(
+                    lambda text, data, row=row_position: self.update_carbon_number_from_dropdown(row, data)
+                )
+                
+                # Create a container widget for the dropdown
+                cell_widget = QWidget()
+                cell_layout = QHBoxLayout(cell_widget)
+                cell_layout.setContentsMargins(2, 4, 2, 4)  # Add some padding to prevent content clipping
+                cell_layout.addWidget(ref_peak_dropdown)
+                
+                # Set the widget to the cell
+                self.results_table.setCellWidget(row_position, len(df.columns), cell_widget)
+                
+                # Add carbon number cell (initially empty)
+                carbon_item = QTableWidgetItem("")
+                carbon_item.setTextAlignment(Qt.AlignCenter)
+                carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
+                self.results_table.setItem(row_position, len(df.columns) + 1, carbon_item)
+            
+            # Set column widths based on content
+            self.results_table.resizeColumnsToContents()
+            
+            # Ensure reference peak and carbon number columns have reasonable widths
+            ref_peak_col = len(df.columns)
+            carbon_col = len(df.columns) + 1
+            self.results_table.setColumnWidth(ref_peak_col, 150)  # Wider for custom dropdown
+            self.results_table.setColumnWidth(carbon_col, 60)    # Fixed width for carbon number
+            
+            # Make table visible
+            self.results_table.setVisible(True)
+            
+            # Enable the complete button when results are visible
+            self.complete_btn.setEnabled(True)
+            
+        except Exception as e:
+            print(f"Error loading integration results: {e}")
+    
+    def update_carbon_number_from_dropdown(self, row, peak_data):
+        """Update the carbon number based on selected reference peak from CustomDropdown"""
+        # Check if a valid peak was selected
+        if peak_data is None:
+            return
+            
+        # Get the carbon number column index (last column)
+        carbon_col = self.results_table.columnCount() - 1
+        
+        # Update carbon number cell
+        carbon_cell = self.results_table.item(row, carbon_col)
+        if carbon_cell:
+            carbon_number = self.carbon_numbers.get(peak_data, "")
+            carbon_cell.setText(str(carbon_number))
+
+    def setup_results_table(self):
+        """Set up styling and behavior for the results table"""
+        # Set selection behavior
+        self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.results_table.setSelectionMode(QTableWidget.SingleSelection)
+        
+        # Set table properties
+        self.results_table.setShowGrid(False)
+        self.results_table.verticalHeader().setVisible(False)  # Hide row numbers
+        self.results_table.verticalHeader().setDefaultSectionSize(50)  # Increase row height from 40 to 50
+        
+        # Make columns stretch to fill available width
+        self.results_table.horizontalHeader().setStretchLastSection(True)
+        
+        # Style the horizontal header
+        self.results_table.horizontalHeader().setStyleSheet("""
+            QHeaderView::section:horizontal {
+                background-color: #f5f7fa;
+                padding: 18px 12px;
+                border: none;
+                border-bottom: 1px solid #dddddd;
+                font-weight: 500;
+                color: #666;
+                font-size: 14px;
+            }
+            QHeaderView::section:horizontal:first {
+                font-weight: bold;
+            }
+        """)
+        
+        # Style the table
+        self.results_table.setStyleSheet("""
+            QTableWidget {
+                border: none;
+                background-color: #f5f7fa;
+                selection-background-color: #f5f7fa;
+                gridline-color: transparent;
+                color: #333;
+                font-size: 13px;
+            }
+            QTableWidget::item {
+                padding: 8px 10px;
+                border-bottom: 1px solid #eeeeee;
+                height: 36px;  /* Ensure minimum height */
+            }
+            QTableWidget::item:selected {
+                background-color: #edf5ff;
+                color: #333;
+            }
+        """)
+        
+        # Setup scrollbars
+        self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
+        self.results_table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
+        
+        # Style vertical scrollbar
+        self.results_table.verticalScrollBar().setStyleSheet("""
+            QScrollBar:vertical {
+                border: none;
+                background-color: transparent;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background-color: #c0c0c0;
+                min-height: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        """)
+        
+        # Style horizontal scrollbar
+        self.results_table.horizontalScrollBar().setStyleSheet("""
+            QScrollBar:horizontal {
+                border: none;
+                background-color: transparent;
+                height: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:horizontal {
+                background-color: #c0c0c0;
+                min-width: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:horizontal:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::sub-line:horizontal, QScrollBar::add-line:horizontal {
+                width: 0px;
+            }
+            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+                background: none;
+            }
+        """) 
+
+    def mark_as_completed(self):
+        """Mark the current analysis as completed"""
+        # This is a placeholder for future implementation
+        # Here you would typically:
+        # 1. Save the current state of the analysis
+        # 2. Update any status flags in the database
+        # 3. Notify the user of successful completion
+        
+        # For now, just show that the button works
+        self.complete_btn.setText("已完成")
+        self.complete_btn.setEnabled(False) 
