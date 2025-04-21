@@ -1,6 +1,6 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                            QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
-                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy)
+                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect
 from src.models.sample_data import SampleData
 from src.utils.data_manager import DataManager
@@ -343,6 +343,9 @@ class PONAAnalysisView(QWidget):
             "十四烷": 14, "十五烷": 15
         }
         
+        # Counter for selected reference peaks
+        self.selected_peaks_count = 0
+        
         self.init_ui()
 
     def init_ui(self):
@@ -513,8 +516,7 @@ class PONAAnalysisView(QWidget):
         """Enable the analyze button only when both dropdowns have selections"""
         if self.sample_combo.currentData is not None and self.library_combo.currentData is not None:
             self.analyze_btn.setEnabled(True)
-            # Enable complete button only if results are visible
-            self.complete_btn.setEnabled(self.results_table.isVisible())
+            # Complete button state will be handled by update_complete_button_state
         else:
             self.analyze_btn.setEnabled(False)
             self.complete_btn.setEnabled(False)
@@ -659,6 +661,9 @@ class PONAAnalysisView(QWidget):
             self.results_table.clear()
             self.results_table.setRowCount(0)
             
+            # Reset selected peaks counter
+            self.selected_peaks_count = 0
+            
             # Set up columns based on DataFrame plus our additional columns
             num_columns = len(df.columns) + 2  # Add two columns for reference peak and carbon number
             self.results_table.setColumnCount(num_columns)
@@ -727,8 +732,8 @@ class PONAAnalysisView(QWidget):
             # Make table visible
             self.results_table.setVisible(True)
             
-            # Enable the complete button when results are visible
-            self.complete_btn.setEnabled(True)
+            # Update complete button state
+            self.update_complete_button_state()
             
         except Exception as e:
             print(f"Error loading integration results: {e}")
@@ -747,6 +752,31 @@ class PONAAnalysisView(QWidget):
         if carbon_cell:
             carbon_number = self.carbon_numbers.get(peak_data, "")
             carbon_cell.setText(str(carbon_number))
+            
+            # Count the total number of filled reference peaks
+            self.count_filled_reference_peaks()
+    
+    def count_filled_reference_peaks(self):
+        """Count how many reference peaks have been selected"""
+        count = 0
+        carbon_col = self.results_table.columnCount() - 1
+        
+        # Count all rows that have a non-empty carbon number
+        for row in range(self.results_table.rowCount()):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell and carbon_cell.text() not in ["", "None"]:
+                count += 1
+        
+        self.selected_peaks_count = count
+        self.update_complete_button_state()
+    
+    def update_complete_button_state(self):
+        """Update the state of the complete button based on selected peaks count"""
+        # Enable the complete button only if at least 2 reference peaks have been selected
+        if self.selected_peaks_count >= 2 and self.results_table.isVisible():
+            self.complete_btn.setEnabled(True)
+        else:
+            self.complete_btn.setEnabled(False)
 
     def setup_results_table(self):
         """Set up styling and behavior for the results table"""
@@ -852,13 +882,71 @@ class PONAAnalysisView(QWidget):
         """) 
 
     def mark_as_completed(self):
-        """Mark the current analysis as completed"""
-        # This is a placeholder for future implementation
-        # Here you would typically:
-        # 1. Save the current state of the analysis
-        # 2. Update any status flags in the database
-        # 3. Notify the user of successful completion
+        """Mark the current analysis as completed and calculate carbon numbers"""
+        # Find all rows with reference peaks selected
+        peak_rows = []
+        carbon_values = []
+        carbon_col = self.results_table.columnCount() - 1
         
-        # For now, just show that the button works
+        # Collect all rows that have reference peaks and their carbon numbers
+        for row in range(self.results_table.rowCount()):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell and carbon_cell.text() not in ["", "None"]:
+                peak_rows.append(row)
+                carbon_values.append(carbon_cell.text())
+        
+        # If no reference peaks, can't calculate
+        if not peak_rows:
+            return
+            
+        # Apply carbon number calculation logic
+        
+        # 1. From top to first reference peak: use first peak's carbon number
+        first_carbon = carbon_values[0]
+        for row in range(0, peak_rows[0]):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell:
+                carbon_cell.setText(first_carbon)
+        
+        # 2. Between reference peaks: use the preceding reference peak's carbon number
+        for i in range(len(peak_rows) - 1):
+            current_carbon = carbon_values[i]
+            start_row = peak_rows[i] + 1  # Skip the peak row itself
+            end_row = peak_rows[i + 1]
+            
+            for row in range(start_row, end_row):
+                carbon_cell = self.results_table.item(row, carbon_col)
+                if carbon_cell:
+                    carbon_cell.setText(current_carbon)
+        
+        # 3. From last reference peak to bottom: use the second-to-last peak's carbon number
+        if len(peak_rows) >= 2:
+            # Use second-to-last peak's carbon number
+            last_carbon = carbon_values[-2]
+        else:
+            # If only one peak, use its carbon number
+            last_carbon = carbon_values[0]
+            
+        # Apply to all rows after the last peak
+        for row in range(peak_rows[-1] + 1, self.results_table.rowCount()):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell:
+                carbon_cell.setText(last_carbon)
+        
+        # Show verification message
+        QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
+        
+        # Change button text to "核对完成" and keep it enabled
+        self.complete_btn.setText("核对完成")
+        self.complete_btn.clicked.disconnect(self.mark_as_completed)  # Disconnect the old signal
+        self.complete_btn.clicked.connect(self.verification_completed)  # Connect to new method
+    
+    def verification_completed(self):
+        """Handle the verification completion"""
+        # Mark as completed and disable the button
         self.complete_btn.setText("已完成")
-        self.complete_btn.setEnabled(False) 
+        self.complete_btn.setEnabled(False)
+        
+        # Here you would typically save the verified data
+        # For example:
+        # self.save_verified_data() 
