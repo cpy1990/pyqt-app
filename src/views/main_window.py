@@ -1,6 +1,6 @@
 import sys
 from PyQt5.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QSplitter
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 
 from src.components.sidebar import SidebarWidget
 from src.components.library_page import LibraryPage
@@ -64,6 +64,10 @@ class MainWindow(QMainWindow):
         self.library_page.downloadLibrary.connect(self.on_download_library)
         self.library_page.deleteLibrary.connect(self.on_delete_library)
         
+        # 连接样品导入页面的信号
+        self.sample_import_page.startPONAAnalysisRequested.connect(self.on_start_pona_analysis)
+        self.sample_import_page.sampleDeleted.connect(self.on_sample_deleted)
+        
         # Add pages to stacked widget
         self.stacked_widget.addWidget(self.library_page)
         self.stacked_widget.addWidget(self.sample_import_page)
@@ -107,6 +111,24 @@ class MainWindow(QMainWindow):
         """Handle delete library button click."""
         if self.controller.delete_library(row, self):
             self.update_library_data()
+            # 通知PONA分析页面更新标准库数据
+            if hasattr(self, 'pona_analysis_page'):
+                self.pona_analysis_page.load_libraries()
+    
+    def on_start_pona_analysis(self, sample_id):
+        """处理来自样品导入页面的PONA分析请求"""
+        # 切换到PONA分析页面
+        self.stacked_widget.setCurrentIndex(2)  # PONA分析页面索引
+        self.sidebar.set_selected(2)  # 更新侧边栏选中状态
+        
+        # 预设选择对应的样品，确保获取最新数据
+        QTimer.singleShot(50, lambda: self.pona_analysis_page.preset_sample(sample_id))
+    
+    def on_sample_deleted(self):
+        """当样品被删除时更新PONA分析页面"""
+        # 确保PONA分析页面重新加载样品数据
+        if hasattr(self, 'pona_analysis_page'):
+            self.pona_analysis_page.load_samples()
     
     def resizeEvent(self, event):
         """Handle window resize event."""

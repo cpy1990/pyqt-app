@@ -19,6 +19,7 @@ class SampleData(QObject):
         self.data_dir = os.path.join(USER_DATA_DIR, "sample_files")
         self.data_file = os.path.join(USER_DATA_DIR, "sample_data.json")
         self.samples = []
+        self.next_id = 1  # 用于生成唯一ID的计数器
         
         # 确保目录存在
         ensure_dir(self.data_dir)
@@ -56,12 +57,24 @@ class SampleData(QObject):
                 if loaded_samples is None:
                     loaded_samples = []
                     
-                # 验证文件是否存在
+                # 验证文件是否存在，并确保每个样品都有唯一ID
+                max_id = 0
                 for sample in loaded_samples:
                     if 'file_path' in sample and sample['file_path']:
                         if not os.path.exists(sample['file_path']):
                             logger.warning(f"文件 '{sample['file_path']}' 不存在")
                             sample['file_path'] = ''
+                    
+                    # 确保每个样品都有一个唯一ID
+                    if 'unique_id' not in sample:
+                        sample['unique_id'] = self.next_id
+                        self.next_id += 1
+                    else:
+                        max_id = max(max_id, sample['unique_id'])
+                
+                # 更新下一个可用ID
+                if max_id > 0:
+                    self.next_id = max_id + 1
                 
                 self.samples = loaded_samples
                 logger.info(f"已加载 {len(self.samples)} 个样品数据")
@@ -168,7 +181,7 @@ class SampleData(QObject):
             return False, f"文件验证过程出错: {str(e)}"
 
     def add_sample(self, source_file_path):
-        """添加新样品，如果样品名称已存在则覆盖"""
+        """添加新样品，允许重复的样品名称"""
         # 首先验证Excel文件
         is_valid, error_message = self.validate_excel_file(source_file_path)
         if not is_valid:
@@ -197,66 +210,112 @@ class SampleData(QObject):
             logger.error(error_msg)
             return None, error_msg
 
-        # 检查是否存在相同名称的样品
-        existing_index = -1
-        for i, existing_sample in enumerate(self.samples):
-            if existing_sample["name"] == sample_name:
-                existing_index = i
-                # 删除旧文件
-                try:
-                    if os.path.exists(existing_sample["file_path"]):
-                        os.remove(existing_sample["file_path"])
-                        logger.info(f"删除旧文件: {existing_sample['file_path']}")
-                except Exception as e:
-                    logger.error(f"删除旧文件时出错: {e}")
-                break
-
+        # 创建新样品记录，添加唯一ID
         sample = {
+            "unique_id": self.next_id,  # 分配一个唯一标识符
             "name": sample_name,
             "import_date": current_datetime.toString("yyyy/MM/dd hh:mm:ss"),
             "file_path": saved_file_path,
             "original_file_path": source_file_path
         }
+        
+        # 递增ID计数器
+        self.next_id += 1
 
-        # 如果存在相同名称的样品，则覆盖
-        if existing_index >= 0:
-            self.samples[existing_index] = sample
-            logger.info(f"覆盖已存在的样品: {sample_name}")
-        else:
-            self.samples.append(sample)
-            logger.info(f"添加新样品: {sample_name}")
+        # 直接添加新样品到列表末尾，按导入顺序排序
+        self.samples.append(sample)
+        logger.info(f"添加新样品: {sample_name}, ID: {sample['unique_id']}")
 
         self.save_data()
         return sample, None
 
-    def get_samples(self):
-        """获取所有样品数据，返回带序号的列表"""
+    def get_samples(self, reload=False):
+        """获取所有样品数据，返回带显示序号的列表
+        
+        Args:
+            reload (bool): 是否强制重新加载数据
+        """
+        # 如果要求重新加载，则从文件系统重新读取数据
+        if reload:
+            self.load_data()
+        
+        # 将样品按导入时间倒序排序
+        samples_copy = sorted(self.samples.copy(), key=lambda x: x['import_date'], reverse=True)
+            
+        # 为样品分配显示ID
         numbered_samples = []
-        for i, sample in enumerate(self.samples, 1):
-            sample_with_id = sample.copy()
-            sample_with_id['id'] = i
-            numbered_samples.append(sample_with_id)
+        for i, sample in enumerate(samples_copy, 1):
+            sample_with_display_id = sample.copy()
+            sample_with_display_id['id'] = i  # 显示序号（用于UI显示）
+            numbered_samples.append(sample_with_display_id)
+            
         return numbered_samples
 
     def delete_sample(self, display_id):
-        """根据显示序号删除样品"""
-        if 1 <= display_id <= len(self.samples):
-            index = display_id - 1
-            sample = self.samples[index]
-            try:
-                if os.path.exists(sample["file_path"]):
-                    os.remove(sample["file_path"])
-                    logger.info(f"已删除文件: {sample['file_path']}")
-            except Exception as e:
-                logger.error(f"删除文件时出错: {e}")
-
-            self.samples.pop(index)
-            self.save_data()
-            return True
+        """根据显示序号删除样品
+        
+        注意：显示序号是根据导入时间倒序排列后的序号，而不是原始样品列表的索引
+        """
+        # 获取按导入时间倒序排序后的样品列表
+        sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+        
+        if 1 <= display_id <= len(sorted_samples):
+            # 获取要删除的样品
+            sample_to_delete = sorted_samples[display_id - 1]
+            
+            # 记录被删除样品的信息
+            unique_id = sample_to_delete.get("unique_id", "未知")
+            sample_name = sample_to_delete.get("name", "未知")
+            
+            # 在原始样品列表中查找这个样品的索引
+            for i, sample in enumerate(self.samples):
+                if sample.get("unique_id") == unique_id:
+                    # 找到了对应的样品，执行删除操作
+                    try:
+                        if os.path.exists(sample["file_path"]):
+                            os.remove(sample["file_path"])
+                            logger.info(f"已删除文件: {sample['file_path']}")
+                    except Exception as e:
+                        logger.error(f"删除文件时出错: {e}")
+                    
+                    # 从原始列表中删除样品
+                    self.samples.pop(i)
+                    self.save_data()
+                    logger.info(f"已删除样品: {sample_name}, 唯一ID: {unique_id}")
+                    return True
+            
+            # 如果走到这里，说明没有找到对应的样品
+            logger.error(f"未能找到要删除的样品: 显示ID {display_id}, 唯一ID {unique_id}")
+            return False
+        
+        # 显示ID超出范围
+        logger.error(f"显示ID超出范围: {display_id}, 样品总数: {len(sorted_samples)}")
         return False
 
     def get_sample_file_path(self, display_id):
-        """根据显示序号获取样品文件路径"""
-        if 1 <= display_id <= len(self.samples):
-            return self.samples[display_id - 1]["file_path"]
+        """根据显示序号获取样品文件路径
+        
+        注意：显示序号是根据导入时间倒序排列后的序号
+        """
+        # 获取按导入时间倒序排序后的样品列表
+        sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+        
+        if 1 <= display_id <= len(sorted_samples):
+            sample = sorted_samples[display_id - 1]
+            logger.info(f"获取样品文件路径: 显示ID {display_id}, 唯一ID {sample.get('unique_id', '未知')}, 名称 {sample.get('name', '未知')}")
+            return sample["file_path"]
+        return None
+        
+    def get_sample(self, display_id):
+        """根据显示序号获取样品数据
+        
+        注意：显示序号是根据导入时间倒序排列后的序号
+        """
+        # 获取按导入时间倒序排序后的样品列表
+        sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+        
+        if 1 <= display_id <= len(sorted_samples):
+            sample = sorted_samples[display_id - 1].copy()
+            sample['id'] = display_id  # 添加显示序号
+            return sample
         return None 

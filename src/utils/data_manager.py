@@ -128,8 +128,16 @@ class DataManager(QObject):
             return True, sheet_name
         return False, ""
     
-    def get_libraries(self):
-        """Get all library entries."""
+    def get_libraries(self, reload=False):
+        """Get all library entries.
+        
+        Args:
+            reload (bool): Whether to force reload data from disk
+        """
+        # 如果要求重新加载，则从文件系统重新读取数据
+        if reload:
+            self.load_data()
+            
         return self.libraries
     
     def get_library(self, index):

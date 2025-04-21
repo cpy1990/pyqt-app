@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QTableWidget, QTableWidgetItem, QHeaderView, QFileDialog,
                              QMessageBox, QLabel)
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from datetime import datetime
 from models.sample_data import SampleData
 import os
@@ -11,6 +11,11 @@ from src.dialogs import MessageDialog
 
 
 class SampleImportView(QWidget):
+    # 添加用于通知开始PONA分析的信号，携带样品ID
+    startPONAAnalysisRequested = pyqtSignal(int)
+    # 添加样品删除成功通知信号
+    sampleDeleted = pyqtSignal()
+    
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sample_data = SampleData()
@@ -69,7 +74,7 @@ class SampleImportView(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)
         
-        self.table.setColumnWidth(0, 60)  # 序号列宽
+        self.table.setColumnWidth(0, 60)  # ID列宽
         self.table.setColumnWidth(2, 200)  # 日期列宽
         self.table.setColumnWidth(3, 400)  # 操作列宽增加到400
         
@@ -95,8 +100,15 @@ class SampleImportView(QWidget):
     def load_samples(self):
         """加载已保存的样品数据"""
         self.table.setRowCount(0)
-        for sample in self.sample_data.get_samples():
-            self.add_sample_row(sample)
+        # 确保每次都从文件系统获取最新数据
+        samples = self.sample_data.get_samples(reload=True)
+        
+        # 将样品数据按导入时间倒序排序（最新的排在最前面）
+        samples = sorted(samples, key=lambda x: x['import_date'], reverse=True)
+        
+        # 添加样品到表格，手动设置序号
+        for index, sample in enumerate(samples, 1):
+            self.add_sample_row(sample, index)
 
     def import_samples(self):
         file_dialog = QFileDialog(self)
@@ -106,32 +118,42 @@ class SampleImportView(QWidget):
         if file_dialog.exec_():
             filenames = file_dialog.selectedFiles()
             imported_count = 0
+            last_imported_sample = None
+            
             for filename in filenames:
                 sample, error_message = self.sample_data.add_sample(filename)
                 if error_message:
                     MessageDialog.error(self, '错误', error_message)
                 elif sample:
                     imported_count += 1
+                    last_imported_sample = sample
 
             if imported_count > 0:
+                # 强制从文件系统重新加载样品数据
+                samples = self.sample_data.get_samples(reload=True)
+                
                 # 清空表格并重新加载所有数据
                 self.load_samples()
+                
                 MessageDialog.information(self, "导入成功", f"成功导入 {imported_count} 个样品文件")
             else:
-                QMessageBox.warning(self, "导入失败", "没有成功导入任何文件")
+                MessageDialog.warning(self, "导入失败", "没有成功导入任何文件")
 
-    def add_sample_row(self, sample):
+    def add_sample_row(self, sample, display_index=None):
         row = self.table.rowCount()
         self.table.insertRow(row)
         
-        # Index number
-        index_item = QTableWidgetItem(str(sample["id"]))
-        index_item.setTextAlignment(Qt.AlignCenter)
-        index_item.setFlags(index_item.flags() & ~Qt.ItemIsEditable)
-        font = index_item.font()
+        # 显示序号（手动传入的序号，而不是唯一ID）
+        if display_index is None:
+            display_index = row + 1  # 如果没有传入序号，就使用行号+1作为序号
+            
+        id_item = QTableWidgetItem(str(display_index))
+        id_item.setTextAlignment(Qt.AlignCenter)
+        id_item.setFlags(id_item.flags() & ~Qt.ItemIsEditable)
+        font = id_item.font()
         font.setBold(True)
-        index_item.setFont(font)
-        self.table.setItem(row, 0, index_item)
+        id_item.setFont(font)
+        self.table.setItem(row, 0, id_item)
         
         # Sample name
         name_item = QTableWidgetItem(sample["name"])
@@ -219,7 +241,8 @@ class SampleImportView(QWidget):
         layout.addWidget(delete_btn)
         layout.addStretch()
         
-        # Store sample id in the widget for button callbacks
+        # 存储样品ID而不是显示序号
+        # 我们仍需要使用sample["id"]，因为所有后台操作都基于此ID
         operation_cell.sample_id = sample["id"]
         
         # Connect button signals
@@ -253,8 +276,14 @@ class SampleImportView(QWidget):
                 QMessageBox.warning(self, "下载失败", f"保存文件时出错：{str(e)}")
 
     def analyze_sample(self, sample_id):
-        # TODO: Implement PONA analysis logic
-        QMessageBox.information(self, "分析", f"开始PONA分析，样品ID: {sample_id}")
+        # 确保使用最新的样品数据
+        self.sample_data.get_samples(reload=True)
+        
+        # 获取最新的样品信息
+        sample = self.sample_data.get_sample(sample_id)
+        if sample:
+            # 发出信号，通知主窗口切换到PONA分析Tab并选择对应样品
+            self.startPONAAnalysisRequested.emit(sample_id)
 
     def delete_sample(self, sample_id):
         reply = QMessageBox.question(
@@ -268,6 +297,8 @@ class SampleImportView(QWidget):
             if self.sample_data.delete_sample(sample_id):
                 # 重新加载表格数据
                 self.load_samples()
+                # 发出样品删除成功的信号
+                self.sampleDeleted.emit()
             else:
                 QMessageBox.warning(self, "删除失败", "删除样品时出错")
 
