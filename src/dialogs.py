@@ -10,7 +10,7 @@ class AddLibraryDialog(QDialog):
     PEAK_COL = "峰"
     EN_NAME_COL = "英文名称"
     CN_NAME_COL = "中文名称"
-    KOVATS_COL = "Kovats 保 留指数（35℃）"
+    KOVATS_COL = "Kovats保留指数（35℃）"
     LINEAR_COL = "线性保留指数"
     RT_COL = "RT"
     

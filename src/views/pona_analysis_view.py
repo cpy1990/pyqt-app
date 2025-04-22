@@ -1196,7 +1196,7 @@ class PONAResultDialog(QDialog):
         """Handle the calculation after loading animation"""
         # Stop the timer
         self.loading_timer.stop()
-
+        
         # Get the selected library information
         library = None
         if hasattr(self, 'parent') and self.parent():
@@ -1205,34 +1205,65 @@ class PONAResultDialog(QDialog):
                 library_index = parent_view.library_combo.currentData
                 data_manager = DataManager()
                 library = data_manager.get_library(library_index)
-
+        
         # Load reference data from library if available
         reference_data = []
+        library_data = []  # Store full library data for matching
+        
         if library and library.get('file_path') and os.path.exists(library.get('file_path')):
             try:
                 # Load the Excel file
                 library_excel_path = library.get('file_path')
                 library_name = library.get('name')
-
+                
+                print(f"Loading library from: {library_excel_path}, sheet: {library_name}")
+                
                 # Read the sheet with the same name as the library
                 import pandas as pd
                 try:
                     lib_df = pd.read_excel(library_excel_path, sheet_name=library_name)
-
+                    
+                    # Print all column names for debugging
+                    print("Library columns found:")
+                    for col in lib_df.columns:
+                        print(f"  {col}")
+                    
                     # Find column names (case insensitive)
                     rt_col = None
                     category_col = None
                     carbon_col = None
-
+                    chinese_name_col = None
+                    kovats_index_col = None
+                    linear_index_col = None
+                    tol_index_col = None
+                    
                     for col in lib_df.columns:
-                        col_lower = str(col).lower()
-                        if 'rt' in col_lower:
+                        col_str = str(col).lower()
+                        if 'rt' in col_str:
                             rt_col = col
-                        elif '物质类别' in col_lower or '二级分类' in col_lower:
+                        elif '物质类别' in col_str or '二级分类' in col_str:
                             category_col = col
-                        elif '碳' in col_lower and '数' in col_lower:
+                        elif '碳' in col_str and '数' in col_str:
                             carbon_col = col
-
+                        elif '中文名称' in col_str:
+                            chinese_name_col = col
+                        elif 'kovats' in col_str and '35' in col_str:
+                            kovats_index_col = col
+                        elif '线性保留指数' in col_str:
+                            linear_index_col = col
+                        elif '参考保留指数' in col_str and '±' in col_str:
+                            tol_index_col = col
+                    
+                    # Print identified columns
+                    print(f"Identified columns:")
+                    print(f"  RT column: {rt_col}")
+                    print(f"  Category column: {category_col}")
+                    print(f"  Carbon number column: {carbon_col}")
+                    print(f"  Chinese name column: {chinese_name_col}")
+                    print(f"  Kovats index column: {kovats_index_col}")
+                    print(f"  Linear index column: {linear_index_col}")
+                    print(f"  Tolerance column: {tol_index_col}")
+                    
                     # Extract reference data for n-alkanes
                     if rt_col and category_col and carbon_col:
                         for _, row in lib_df.iterrows():
@@ -1244,25 +1275,86 @@ class PONAResultDialog(QDialog):
                                     reference_data.append((carbon_num, rt_value))
                                 except (ValueError, TypeError):
                                     continue
-
+                    
                     # Sort reference data by RT value
                     reference_data.sort(key=lambda x: x[1])
-
+                    
+                    # Store full library data for matching
+                    for _, row in lib_df.iterrows():
+                        try:
+                            item = {}
+                            if chinese_name_col and pd.notna(row[chinese_name_col]):
+                                item['name'] = str(row[chinese_name_col])
+                            else:
+                                item['name'] = "Unknown"
+                                
+                            if kovats_index_col and pd.notna(row[kovats_index_col]):
+                                try:
+                                    item['kovats_index'] = float(row[kovats_index_col])
+                                except (ValueError, TypeError):
+                                    item['kovats_index'] = None
+                            else:
+                                item['kovats_index'] = None
+                                
+                            if linear_index_col and pd.notna(row[linear_index_col]):
+                                try:
+                                    item['linear_index'] = float(row[linear_index_col])
+                                except (ValueError, TypeError):
+                                    item['linear_index'] = None
+                            else:
+                                item['linear_index'] = None
+                                
+                            if tol_index_col and pd.notna(row[tol_index_col]):
+                                try:
+                                    item['tolerance'] = float(row[tol_index_col])
+                                except (ValueError, TypeError):
+                                    item['tolerance'] = 5.0
+                            else:
+                                item['tolerance'] = 5.0  # Default tolerance if not specified
+                                
+                            if rt_col and pd.notna(row[rt_col]):
+                                try:
+                                    item['rt'] = float(row[rt_col])
+                                except (ValueError, TypeError):
+                                    item['rt'] = None
+                            else:
+                                item['rt'] = None
+                            
+                            # Only add items that have at least one type of retention index
+                            if item['kovats_index'] is not None or item['linear_index'] is not None:
+                                library_data.append(item)
+                                
+                        except Exception as e:
+                            print(f"Error processing library row: {e}")
+                            continue
+                    
                     # Print debug information
-                    print(f"Found {len(reference_data)} reference n-alkanes from library:")
-                    for carbon, rt in reference_data:
-                        print(f"Carbon {carbon}: RT = {rt}")
-
+                    print(f"Found {len(reference_data)} reference n-alkanes from library")
+                    print(f"Loaded {len(library_data)} compounds with retention indices for matching")
+                    
+                    # Print first few compounds for debugging
+                    for i, item in enumerate(library_data[:5]):
+                        print(f"  Sample compound {i+1}: {item['name']}")
+                        print(f"    Kovats index: {item['kovats_index']}")
+                        print(f"    Linear index: {item['linear_index']}")
+                        print(f"    Tolerance: {item['tolerance']}")
+                    
                 except Exception as e:
                     print(f"Error reading library sheet: {e}")
+                    import traceback
+                    traceback.print_exc()
             except Exception as e:
                 print(f"Error loading library file: {e}")
-
+                import traceback
+                traceback.print_exc()
+        
         # Calculate retention indices for all rows
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
         carbon_col = df_columns_count + 1
         retention_index_col = df_columns_count + 2
-
+        match_result_col = df_columns_count + 3
+        match_status_col = df_columns_count + 4
+        
         try:
             # Calculate retention index for all rows with carbon numbers
             for row in range(self.results_table.rowCount()):
@@ -1272,127 +1364,30 @@ class PONAResultDialog(QDialog):
                 else:
                     # Fall back to original method if no library data is available
                     self.update_retention_index(row, carbon_col, retention_index_col)
-
-            success_message = "保留指数计算已完成\n\n采用了以下计算规则：\n- Kovats 保留指数公式 (使用标准库中的正构烷烃参考值)"
+                
+                # After calculating retention index, find matches
+                if library_data:
+                    self.find_matches(row, retention_index_col, match_result_col, match_status_col, library_data)
+            
+            success_message = "保留指数计算和匹配已完成\n\n采用了以下计算规则：\n- Kovats 保留指数公式 (使用标准库中的正构烷烃参考值)"
         except Exception as e:
             print(f"Error during retention index calculation: {e}")
+            import traceback
+            traceback.print_exc()
             success_message = f"保留指数计算过程中发生错误: {str(e)}"
-
+        
         # Stop spinner animation
         self.spinner_movie.stop()
-
+        
         # Hide loading overlay
         self.loading_overlay.setVisible(False)
-
+        
         # Mark as completed and disable the button
         self.complete_btn.setText("已完成")
         self.complete_btn.setEnabled(False)
-
+        
         # Show completion message
         QMessageBox.information(self, "计算完成", success_message)
-
-    def setup_results_table(self):
-        """Set up styling and behavior for the results table"""
-        # Set selection behavior
-        self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.results_table.setSelectionMode(QTableWidget.SingleSelection)
-
-        # Set table properties
-        self.results_table.setShowGrid(False)
-        self.results_table.verticalHeader().setVisible(False)  # Hide row numbers
-        self.results_table.verticalHeader().setDefaultSectionSize(50)  # Increase row height from 40 to 50
-
-        # Make columns stretch to fill available width
-        self.results_table.horizontalHeader().setStretchLastSection(True)
-
-        # Style the horizontal header
-        self.results_table.horizontalHeader().setStyleSheet("""
-            QHeaderView::section:horizontal {
-                background-color: #f5f7fa;
-                padding: 18px 12px;
-                border: none;
-                border-bottom: 1px solid #dddddd;
-                font-weight: 500;
-                color: #666;
-                font-size: 14px;
-            }
-            QHeaderView::section:horizontal:first {
-                font-weight: bold;
-            }
-        """)
-
-        # Style the table
-        self.results_table.setStyleSheet("""
-            QTableWidget {
-                border: none;
-                background-color: #f5f7fa;
-                selection-background-color: #f5f7fa;
-                gridline-color: transparent;
-                color: #333;
-                font-size: 13px;
-            }
-            QTableWidget::item {
-                padding: 8px 10px;
-                border-bottom: 1px solid #eeeeee;
-                height: 36px;  /* Ensure minimum height */
-            }
-            QTableWidget::item:selected {
-                background-color: #edf5ff;
-                color: #333;
-            }
-        """)
-
-        # Setup scrollbars
-        self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
-        self.results_table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
-
-        # Style vertical scrollbar
-        self.results_table.verticalScrollBar().setStyleSheet("""
-            QScrollBar:vertical {
-                border: none;
-                background-color: transparent;
-                width: 8px;
-                margin: 0px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #c0c0c0;
-                min-height: 30px;
-                border-radius: 4px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #a0a0a0;
-            }
-            QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {
-                height: 0px;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background: none;
-            }
-        """)
-
-        # Style horizontal scrollbar
-        self.results_table.horizontalScrollBar().setStyleSheet("""
-            QScrollBar:horizontal {
-                border: none;
-                background-color: transparent;
-                height: 8px;
-                margin: 0px;
-            }
-            QScrollBar::handle:horizontal {
-                background-color: #c0c0c0;
-                min-width: 30px;
-                border-radius: 4px;
-            }
-            QScrollBar::handle:horizontal:hover {
-                background-color: #a0a0a0;
-            }
-            QScrollBar::sub-line:horizontal, QScrollBar::add-line:horizontal {
-                width: 0px;
-            }
-            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-                background: none;
-            }
-        """)
 
     def update_retention_index_with_library(self, row, carbon_col, retention_index_col, reference_data):
         """Update the retention index for a row using reference data from the standard library"""
@@ -1512,3 +1507,254 @@ class PONAResultDialog(QDialog):
             # In case of any error, clear the retention index
             print(f"Error calculating retention index with library data: {e}")
             retention_index_cell.setText("")
+
+    def setup_results_table(self):
+        """Set up styling and behavior for the results table"""
+        # Set selection behavior
+        self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.results_table.setSelectionMode(QTableWidget.SingleSelection)
+
+        # Set table properties
+        self.results_table.setShowGrid(False)
+        self.results_table.verticalHeader().setVisible(False)  # Hide row numbers
+        self.results_table.verticalHeader().setDefaultSectionSize(50)  # Increase row height from 40 to 50
+
+        # Make columns stretch to fill available width
+        self.results_table.horizontalHeader().setStretchLastSection(True)
+
+        # Style the horizontal header
+        self.results_table.horizontalHeader().setStyleSheet("""
+            QHeaderView::section:horizontal {
+                background-color: #f5f7fa;
+                padding: 18px 12px;
+                border: none;
+                border-bottom: 1px solid #dddddd;
+                font-weight: 500;
+                color: #666;
+                font-size: 14px;
+            }
+            QHeaderView::section:horizontal:first {
+                font-weight: bold;
+            }
+        """)
+
+        # Style the table
+        self.results_table.setStyleSheet("""
+            QTableWidget {
+                border: none;
+                background-color: #f5f7fa;
+                selection-background-color: #f5f7fa;
+                gridline-color: transparent;
+                color: #333;
+                font-size: 13px;
+            }
+            QTableWidget::item {
+                padding: 8px 10px;
+                border-bottom: 1px solid #eeeeee;
+                height: 36px;  /* Ensure minimum height */
+            }
+            QTableWidget::item:selected {
+                background-color: #edf5ff;
+                color: #333;
+            }
+        """)
+
+        # Setup scrollbars
+        self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
+        self.results_table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
+
+        # Style vertical scrollbar
+        self.results_table.verticalScrollBar().setStyleSheet("""
+            QScrollBar:vertical {
+                border: none;
+                background-color: transparent;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background-color: #c0c0c0;
+                min-height: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        """)
+
+        # Style horizontal scrollbar
+        self.results_table.horizontalScrollBar().setStyleSheet("""
+            QScrollBar:horizontal {
+                border: none;
+                background-color: transparent;
+                height: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:horizontal {
+                background-color: #c0c0c0;
+                min-width: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:horizontal:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::sub-line:horizontal, QScrollBar::add-line:horizontal {
+                width: 0px;
+            }
+            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+                background: none;
+            }
+        """)
+
+    def find_matches(self, row, retention_index_col, match_result_col, match_status_col, library_data):
+        """Find matches between calculated retention index and library data"""
+        df_columns_count = self.results_table.columnCount() - 5
+        
+        # Get retention time to determine which index type to use (Kovats or Linear)
+        retention_time_col = 1
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header:
+                retention_time_col = i
+                break
+                
+        # Get retention time
+        rt_cell = self.results_table.item(row, retention_time_col)
+        if not rt_cell or not rt_cell.text():
+            return
+            
+        try:
+            retention_time = float(rt_cell.text())
+            
+            # Get the calculated retention index
+            ri_cell = self.results_table.item(row, retention_index_col)
+            if not ri_cell or not ri_cell.text():
+                return
+                
+            retention_index = float(ri_cell.text())
+            
+            # Determine which type of retention index to use for comparison
+            # STRICT RULE: RT <= 20 uses Kovats, RT > 20 uses Linear
+            use_kovats = retention_time <= 20.0
+            
+            # Debug info
+            index_type = "Kovats" if use_kovats else "线性"
+            print(f"Row {row+1}: RT={retention_time:.3f}, RI={retention_index:.2f}, 使用{index_type}指数匹配")
+            
+            # Find all matches within tolerance
+            matches = []
+            
+            # Debug counters
+            total_compounds = 0
+            has_kovats = 0
+            has_linear = 0
+            
+            # Default tolerance (more flexible if no matches are found)
+            default_tolerance = 10.0  # More forgiving default tolerance
+            
+            for item in library_data:
+                # Count stats for debugging
+                total_compounds += 1
+                if item['kovats_index'] is not None:
+                    has_kovats += 1
+                if item['linear_index'] is not None:
+                    has_linear += 1
+                
+                # ONLY use the appropriate index type based on retention time
+                tolerance = item.get('tolerance', default_tolerance)
+                
+                if use_kovats:
+                    # ONLY use Kovats index for RT <= 20
+                    if item['kovats_index'] is not None:
+                        reference_index = item['kovats_index']
+                        difference = abs(retention_index - reference_index)
+                        
+                        # Print for first few compounds
+                        if total_compounds < 10:
+                            print(f"  检查Kovats: {item['name']}, 参考值={reference_index:.2f}, 差值={difference:.2f}, 容差={tolerance:.2f}")
+                        
+                        if difference <= tolerance:
+                            matches.append((item, difference, "Kovats指数"))
+                            print(f"  匹配: {item['name']}, Kovats指数={reference_index:.2f}, 差值={difference:.2f}")
+                else:
+                    # ONLY use Linear index for RT > 20
+                    if item['linear_index'] is not None:
+                        reference_index = item['linear_index']
+                        difference = abs(retention_index - reference_index)
+                        
+                        # Print for first few compounds
+                        if total_compounds < 10:
+                            print(f"  检查线性: {item['name']}, 参考值={reference_index:.2f}, 差值={difference:.2f}, 容差={tolerance:.2f}")
+                        
+                        if difference <= tolerance:
+                            matches.append((item, difference, "线性指数"))
+                            print(f"  匹配: {item['name']}, 线性指数={reference_index:.2f}, 差值={difference:.2f}")
+            
+            print(f"  标准库总计 {total_compounds} 个化合物, {has_kovats} 个有Kovats指数, {has_linear} 个有线性指数")
+            print(f"  找到 {len(matches)} 个匹配项")
+            
+            # Get match result and status cells
+            match_result_cell = self.results_table.item(row, match_result_col)
+            match_status_cell = self.results_table.item(row, match_status_col)
+            
+            if not match_result_cell or not match_status_cell:
+                return
+                
+            # Handle matching based on number of matches found
+            if not matches:
+                # No matches found
+                match_result_cell.setText("")
+                match_status_cell.setText("需调整")
+            elif len(matches) == 1:
+                # Only one match found
+                item, _, index_type_str = matches[0]
+                reference_index = item['kovats_index'] if "Kovats" in index_type_str else item['linear_index']
+                match_result_cell.setText(f"{item['name']}/{reference_index:.1f}")
+                match_status_cell.setText("匹配成功")
+            else:
+                # Multiple matches found - find the closest one(s)
+                matches.sort(key=lambda x: x[1])  # Sort by difference (smallest first)
+                
+                # Check if there are multiple closest matches with the same difference
+                min_difference = matches[0][1]
+                closest_matches = [m for m in matches if abs(m[1] - min_difference) < 0.001]  # Allow small floating point variance
+                
+                if len(closest_matches) == 1:
+                    # One closest match
+                    item, _, index_type_str = closest_matches[0]
+                    reference_index = item['kovats_index'] if "Kovats" in index_type_str else item['linear_index']
+                    match_result_cell.setText(f"{item['name']}/{reference_index:.1f}")
+                    match_status_cell.setText("匹配完成")
+                else:
+                    # Multiple equally close matches
+                    match_result_cell.setText("")
+                    match_status_cell.setText("匹配存疑")
+            
+            # Apply background color based on match status
+            status_text = match_status_cell.text()
+            if status_text == "匹配成功":
+                match_status_cell.setBackground(QColor("#d4edda"))  # Light green
+                match_result_cell.setBackground(QColor("#d4edda"))
+            elif status_text == "匹配完成":
+                match_status_cell.setBackground(QColor("#fff3cd"))  # Light yellow
+                match_result_cell.setBackground(QColor("#fff3cd"))
+            elif status_text == "匹配存疑":
+                match_status_cell.setBackground(QColor("#f8d7da"))  # Light red
+                match_result_cell.setBackground(QColor("#f8d7da"))
+            elif status_text == "需调整":
+                match_status_cell.setBackground(QColor("#d1ecf1"))  # Light blue
+                match_result_cell.setBackground(QColor("#d1ecf1"))
+                
+        except (ValueError, TypeError) as e:
+            print(f"Error finding matches: {e}")
+            # If error occurs, clear result and status
+            try:
+                self.results_table.item(row, match_result_col).setText("")
+                self.results_table.item(row, match_status_col).setText("错误")
+            except:
+                pass
