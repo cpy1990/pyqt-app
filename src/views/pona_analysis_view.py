@@ -1,12 +1,16 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
-                           QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
-                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                           QDialog)
-from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect
+                             QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
+                             QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
+                             QDialog)
+from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
+from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap
+from PyQt5.QtCore import QFile
 from src.models.sample_data import SampleData
 from src.utils.data_manager import DataManager
 import pandas as pd
 import os
+import math
+
 
 class CustomDropdown(QWidget):
     itemSelected = pyqtSignal(str, object)  # 信号：当选择改变时发出
@@ -34,7 +38,7 @@ class CustomDropdown(QWidget):
         self.inputContainer = QWidget(self)
         inputLayout = QVBoxLayout(self.inputContainer)
         inputLayout.setContentsMargins(0, 0, 0, 0)
-        
+
         # 输入框
         self.input = QLineEdit(self.inputContainer)
         self.input.setReadOnly(True)
@@ -58,7 +62,7 @@ class CustomDropdown(QWidget):
 
         # 连接信号
         self.input.mousePressEvent = self.toggleList
-        
+
         # 创建一个弹出窗口来包含列表
         self.popup = QWidget(self.window())
         self.popup.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
@@ -74,7 +78,7 @@ class CustomDropdown(QWidget):
         popupLayout = QVBoxLayout(self.popup)
         popupLayout.setContentsMargins(0, 0, 0, 0)
         popupLayout.setSpacing(0)
-        
+
         # 下拉列表
         self.listWidget = QListWidget(self.popup)
         self.listWidget.setFocusPolicy(Qt.StrongFocus)  # 允许接收键盘焦点
@@ -119,15 +123,15 @@ class CustomDropdown(QWidget):
             }
         """)
         popupLayout.addWidget(self.listWidget)
-        
+
         self.listWidget.itemClicked.connect(self.onItemSelected)
         # 添加回车键支持
         self.listWidget.keyPressEvent = self.listKeyPressEvent
         self.listWidget.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        
+
         # 隐藏弹出窗口
         self.popup.hide()
-        
+
         # 安装事件过滤器来处理失去焦点和点击外部区域
         qApp = QApplication.instance()
         qApp.installEventFilter(self)
@@ -136,19 +140,19 @@ class CustomDropdown(QWidget):
     def eventFilter(self, obj, event):
         # 处理窗口大小和位置变化
         if (obj == self.window() and event.type() == event.Resize) or \
-           (obj == self.window() and event.type() == event.Move):
+                (obj == self.window() and event.type() == event.Move):
             if self.popup.isVisible():
                 self.updatePopupGeometry()
-                
+
         # 处理鼠标点击事件，当点击在弹出窗口外部时关闭弹出窗口
         if event.type() == event.MouseButtonPress:
             if self.popup.isVisible():
                 # 检查点击是否在弹出窗口外部
                 globalPos = event.globalPos()
                 if not self.popup.geometry().contains(globalPos) and \
-                   not self.input.geometry().contains(self.input.mapFromGlobal(globalPos)):
+                        not self.input.geometry().contains(self.input.mapFromGlobal(globalPos)):
                     self.hideList()
-                    
+
         return False
 
     def toggleList(self, event):
@@ -162,10 +166,10 @@ class CustomDropdown(QWidget):
     def showList(self):
         if self.listWidget.count() == 0:
             return
-        
+
         # 更新弹出窗口的位置和大小
         self.updatePopupGeometry()
-        
+
         # 选中第一项或之前选中的项
         if self.currentData is not None:
             for i in range(self.listWidget.count()):
@@ -174,46 +178,46 @@ class CustomDropdown(QWidget):
                     break
         elif self.listWidget.count() > 0 and not self.listWidget.currentItem():
             self.listWidget.setCurrentRow(0)
-        
+
         # 显示弹出窗口
         self.popup.show()
         self.popup.raise_()
-        
+
         # 设置焦点到列表，以便接收键盘事件
         self.listWidget.setFocus()
-    
+
     def updatePopupGeometry(self):
         # 获取输入框的全局位置和尺寸
         inputGlobalRect = QRect(
             self.input.mapToGlobal(QPoint(0, 0)),
             self.input.size()
         )
-        
+
         # 设置弹出窗口的宽度与输入框完全一致
         popupWidth = inputGlobalRect.width()
-        
+
         # 计算弹出窗口的高度
         # 如果选项少于12个，则显示所有选项；否则最多显示12个并显示滚动条
         itemCount = min(self.listWidget.count(), 12)
         # 确保至少显示一个项目
         itemCount = max(itemCount, 1)
-        
+
         # 每项高度为28像素
         itemHeight = 28
         popupHeight = itemCount * itemHeight
-        
+
         # 计算窗口的可见区域，确保下拉框不会超出屏幕底部
         screenGeometry = QApplication.desktop().availableGeometry(self)
         maxHeight = screenGeometry.height() - inputGlobalRect.bottom() - 10  # 预留10像素的边距
-        
+
         # 如果下拉框会超出屏幕底部，则将其调整为可见范围内的最大高度
         if popupHeight > maxHeight:
             popupHeight = max(maxHeight, itemHeight * 3)  # 至少显示3个选项
-            
+
         # 设置弹出窗口的位置和大小，确保与输入框左侧对齐
         x = inputGlobalRect.x()
         y = inputGlobalRect.bottom() + 2  # 在输入框下方留出2像素间隔
-        
+
         # 设置弹出窗口的位置和大小
         self.popup.setGeometry(x, y, popupWidth, popupHeight)
 
@@ -254,12 +258,14 @@ class CustomDropdown(QWidget):
             # 其他键默认处理（如上下键导航）
             super(QListWidget, self.listWidget).keyPressEvent(event)
 
+
 class TableCellDropdown(CustomDropdown):
     """A custom dropdown for use in table cells"""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(36)  # Adjust height to better fit table cell
-        
+
         # Make sure the popup has the exact same style as the parent class
         self.popup.setStyleSheet("""
             QWidget {
@@ -268,7 +274,7 @@ class TableCellDropdown(CustomDropdown):
                 background-color: white;
             }
         """)
-        
+
         # Ensure the list widget has exactly the same style as in the parent class
         self.listWidget.setStyleSheet("""
             QListWidget {
@@ -309,44 +315,45 @@ class TableCellDropdown(CustomDropdown):
                 background: none;
             }
         """)
-    
+
     def showList(self):
         """Override to adjust popup position for table cell usage"""
         if self.listWidget.count() == 0:
             return
-        
+
         # Update popup position to open above the cell if near bottom of screen
         inputGlobalRect = QRect(
             self.input.mapToGlobal(QPoint(0, 0)),
             self.input.size()
         )
-        
+
         # Position and show popup
         self.updatePopupGeometry()
         self.popup.show()
         self.popup.raise_()
         self.listWidget.setFocus()
 
+
 class PONAAnalysisView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sample_data = SampleData()
         self.data_manager = DataManager()
-        
+
         # Define reference peaks and their carbon numbers
         self.reference_peaks = [
             "正丙烷", "正丁烷", "正戊烷", "正己烷", "正庚烷", "正辛烷", "正壬烷", "正癸烷",
             "十一烷", "十二烷", "十三烷", "十四烷", "十五烷"
         ]
         self.carbon_numbers = {
-            "正丙烷": 3, "正丁烷": 4, "正戊烷": 5, "正己烷": 6, "正庚烷": 7, "正辛烷": 8, 
-            "正壬烷": 9, "正癸烷": 10, "十一烷": 11, "十二烷": 12, "十三烷": 13, 
+            "正丙烷": 3, "正丁烷": 4, "正戊烷": 5, "正己烷": 6, "正庚烷": 7, "正辛烷": 8,
+            "正壬烷": 9, "正癸烷": 10, "十一烷": 11, "十二烷": 12, "十三烷": 13,
             "十四烷": 14, "十五烷": 15
         }
-        
+
         # Counter for selected reference peaks
         self.selected_peaks_count = 0
-        
+
         self.init_ui()
 
     def init_ui(self):
@@ -375,11 +382,11 @@ class PONAAnalysisView(QWidget):
         self.sample_combo.requestReloadData.connect(self.load_samples)
         self.sample_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
         self.sample_combo.setFixedSize(400, 32)
-        
+
         left_section.addWidget(sample_label)
         left_section.addWidget(self.sample_combo)
         left_section.addStretch()  # Restore the stretch
-        
+
         # Create right dropdown section (Library)
         right_section = QVBoxLayout()
         right_section.setSpacing(10)
@@ -411,7 +418,7 @@ class PONAAnalysisView(QWidget):
         dropdown_container.setLayout(dropdowns_layout)
         dropdown_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         main_layout.addWidget(dropdown_container)
-        
+
         # Add analyze button right after the dropdowns with minimal spacing
         main_layout.addSpacing(15)  # Reduced spacing
 
@@ -451,14 +458,14 @@ class PONAAnalysisView(QWidget):
         btn_layout.addStretch()
 
         main_layout.addWidget(btn_container)
-        
+
         # Set widget background color
         self.setStyleSheet("""
             QWidget {
                 background-color: #f5f7fa;
             }
         """)
-        
+
         self.setLayout(main_layout)
 
         # Load data into combo boxes
@@ -476,26 +483,26 @@ class PONAAnalysisView(QWidget):
         """Load samples into the sample combo box"""
         # 保存当前选中的数据，以便在重新加载后尝试恢复选择
         current_data = self.sample_combo.currentData
-        
+
         # 清空列表
         self.sample_combo.clear()
-        
+
         # 从数据源获取最新样品数据（确保SampleData类会重新加载数据）
         samples = self.sample_data.get_samples(reload=True)
-        
+
         # 将样品数据按导入时间倒序排序（最新的排在最前面）
         # 注意：这里假设import_date格式是一致的，可以直接比较字符串
         samples = sorted(samples, key=lambda x: x['import_date'], reverse=True)
-        
+
         # 添加样品到下拉框
         for sample in samples:
             # Format: Sample Name (Import Date)
             display_text = f"{sample['name']} ({sample['import_date']})"
             self.sample_combo.addItem(display_text, sample['id'])
-        
+
         # 设置一个标志，表示是否找到之前选中的项    
         found_previous_selection = False
-            
+
         # 尝试恢复之前的选择
         if current_data is not None:
             for i in range(self.sample_combo.listWidget.count()):
@@ -506,7 +513,7 @@ class PONAAnalysisView(QWidget):
                     self.sample_combo.input.setText(item.text())
                     found_previous_selection = True
                     break
-        
+
         # 如果没有找到之前选中的项，或者没有任何样品，则重置为初始状态
         if not found_previous_selection or len(samples) == 0:
             self.sample_combo.currentText = "请选择..."
@@ -520,18 +527,18 @@ class PONAAnalysisView(QWidget):
         """Load libraries into the library combo box"""
         # 保存当前选中的数据，以便在重新加载后尝试恢复选择
         current_data = self.library_combo.currentData
-        
+
         # 清空列表
         self.library_combo.clear()
-        
+
         # 从数据源获取最新库数据（确保DataManager类会重新加载数据）
         libraries = self.data_manager.get_libraries(reload=True)
         for i, library in enumerate(libraries):
             self.library_combo.addItem(library['name'], i)
-        
+
         # 设置一个标志，表示是否找到之前选中的项
         found_previous_selection = False
-            
+
         # 尝试恢复之前的选择
         if current_data is not None:
             for i in range(self.library_combo.listWidget.count()):
@@ -542,7 +549,7 @@ class PONAAnalysisView(QWidget):
                     self.library_combo.input.setText(item.text())
                     found_previous_selection = True
                     break
-        
+
         # 如果没有找到之前选中的项，或者没有任何标准库，则重置为初始状态
         if not found_previous_selection or len(libraries) == 0:
             self.library_combo.currentText = "请选择..."
@@ -556,12 +563,12 @@ class PONAAnalysisView(QWidget):
         """预设选择特定样品ID"""
         # 先确保加载最新的样品数据
         self.load_samples()
-        
+
         # 从样品数据中获取样品信息
         sample = self.sample_data.get_sample(sample_id)
         if not sample:
             return False
-        
+
         # 从列表中找到对应样品，并设置为当前选中
         for i in range(self.sample_combo.listWidget.count()):
             item = self.sample_combo.listWidget.item(i)
@@ -573,17 +580,17 @@ class PONAAnalysisView(QWidget):
                 # 更新按钮状态
                 self.check_button_state()
                 return True
-                
-        return False 
+
+        return False
 
     def start_analysis(self):
         """Start PONA analysis using the selected sample and library"""
         if self.sample_combo.currentData is None or self.library_combo.currentData is None:
             return
-        
+
         sample_id = self.sample_combo.currentData
         library_index = self.library_combo.currentData
-        
+
         # Get selected sample
         all_samples = self.sample_data.get_samples(reload=False)
         selected_sample = None
@@ -591,15 +598,15 @@ class PONAAnalysisView(QWidget):
             if sample['id'] == sample_id:
                 selected_sample = sample
                 break
-        
+
         if not selected_sample:
             return
-        
+
         # Load integration results from the Excel file
         excel_path = selected_sample.get('file_path')
         if not excel_path or not os.path.exists(excel_path):
             return
-        
+
         # Create and show the result dialog
         dialog = PONAResultDialog(
             parent=self,
@@ -609,50 +616,118 @@ class PONAAnalysisView(QWidget):
         )
         dialog.exec_()
 
+
 class PONAResultDialog(QDialog):
     """Dialog for displaying PONA analysis results"""
-    
+
     def __init__(self, parent=None, reference_peaks=None, carbon_numbers=None, excel_path=None):
         super().__init__(parent)
         self.setWindowTitle("PONA分析结果")
         self.resize(1300, 600)  # Increase width from 1000 to 1500 to accommodate all columns
-        
+
         # Store references to data
         self.reference_peaks = reference_peaks or []
         self.carbon_numbers = carbon_numbers or {}
         self.excel_path = excel_path
         self.selected_peaks_count = 0
-        
+
         # Initialize UI
         self.init_ui()
-        
+
         # If excel path is provided, load the data
         if self.excel_path and os.path.exists(self.excel_path):
             self.display_integration_results(self.excel_path)
-    
+
     def init_ui(self):
         # Create main layout
         main_layout = QVBoxLayout()
         main_layout.setContentsMargins(20, 20, 20, 20)
         main_layout.setSpacing(10)
-        
+
         # Create results table
         self.results_table = QTableWidget()
         self.results_table.setVisible(False)  # Initially hidden
         self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        
+
         # Apply styling to the results table
         self.setup_results_table()
-        
+
         # Add table to layout
         main_layout.addWidget(self.results_table, 1)
-        
+
+        # Add loading overlay widget (initially hidden)
+        self.loading_overlay = QWidget(self)
+        self.loading_overlay.setVisible(False)
+        self.loading_overlay.setStyleSheet("""
+            background-color: rgba(255, 255, 255, 0.8);
+            border-radius: 5px;
+        """)
+        self.loading_layout = QVBoxLayout(self.loading_overlay)
+        self.loading_layout.setAlignment(Qt.AlignCenter)
+
+        # Create loading spinner
+        self.spinner_label = QLabel(self.loading_overlay)
+        self.spinner_label.setAlignment(Qt.AlignCenter)
+        self.spinner_label.setMinimumSize(80, 80)
+        self.spinner_label.setMaximumSize(80, 80)
+
+        # Set spinner animation
+        self.spinner_movie = QMovie(self)
+        # Use a basic spinning circle animation
+        self.spinner_movie.setFileName("loading.gif")
+        # If file not available, create a basic animation
+        if not QFile.exists("loading.gif"):
+            # Set fixed size
+            self.spinner_movie.setScaledSize(QSize(60, 60))
+            # Set background color (transparent)
+            self.spinner_movie.setBackgroundColor(QColor(0, 0, 0, 0))
+            # Create a series of frames
+            frames = []
+            for i in range(8):  # 8 frames for the spinner
+                pixmap = QPixmap(60, 60)
+                pixmap.fill(Qt.transparent)
+
+                painter = QPainter(pixmap)
+                painter.setRenderHint(QPainter.Antialiasing)
+
+                # Draw a circle with a gap that rotates
+                pen = QPen(QColor("#3498db"))
+                pen.setWidth(5)
+                painter.setPen(pen)
+
+                # Draw arc (circle with a gap)
+                start_angle = i * 45 * 16  # 45 degrees per frame, in 1/16th of a degree
+                span_angle = 300 * 16  # 300 degrees span (leaves a 60 degree gap)
+                painter.drawArc(5, 5, 50, 50, start_angle, span_angle)
+
+                painter.end()
+                frames.append(pixmap)
+
+            for i, frame in enumerate(frames):
+                self.spinner_movie.setCacheMode(QMovie.CacheAll)
+                self.spinner_movie.setSpeed(100)
+                self.spinner_movie.jumpToFrame(0)
+
+        self.spinner_label.setMovie(self.spinner_movie)
+        self.loading_layout.addWidget(self.spinner_label)
+
+        # Add loading label
+        self.loading_label = QLabel("正在计算中...", self.loading_overlay)
+        self.loading_label.setStyleSheet("""
+            color: #3498db;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 10px;
+        """)
+        self.loading_label.setAlignment(Qt.AlignCenter)
+        self.loading_layout.addWidget(self.loading_label)
+
         # Add button container at the bottom
         button_container = QWidget()
         button_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         button_layout = QHBoxLayout(button_container)
         button_layout.setContentsMargins(0, 10, 0, 0)
-        
+
         # Add complete button
         self.complete_btn = QPushButton("标记完成")
         self.complete_btn.setFixedSize(200, 40)
@@ -678,31 +753,35 @@ class PONAResultDialog(QDialog):
                 color: #888888;
             }
         """)
-        
+
         button_layout.addStretch()
         button_layout.addWidget(self.complete_btn)
         button_layout.addStretch()
-        
+
         main_layout.addWidget(button_container)
-        
+
         # Set widget background color
         self.setStyleSheet("""
             QDialog {
                 background-color: #f5f7fa;
             }
         """)
-        
+
         self.setLayout(main_layout)
-    
+
+        # Timer for loading animation
+        self.loading_timer = QTimer(self)
+        self.loading_timer.timeout.connect(self.calculate_after_loading)
+
     def display_integration_results(self, excel_path):
         """Display integration results from the Excel file"""
         try:
             # Read the "积分结果" sheet
             df = pd.read_excel(excel_path, sheet_name="积分结果")
-            
+
             # Read the "输入信息" sheet to get methane peak time
             input_df = pd.read_excel(excel_path, sheet_name="输入信息")
-            
+
             # Find methane peak time
             methane_peak_time = None
             for i in range(len(input_df)):
@@ -710,33 +789,33 @@ class PONAResultDialog(QDialog):
                 if field_name == "甲烷出峰时间:":
                     methane_peak_time = input_df.iloc[i, 2]  # C列
                     break
-                
+
             # If methane_peak_time is None or not a valid number, set to 0
             if methane_peak_time is None or not isinstance(methane_peak_time, (int, float)):
                 methane_peak_time = 0
-            
+
             # Clear existing data
             self.results_table.clear()
             self.results_table.setRowCount(0)
-            
+
             # Reset selected peaks counter
             self.selected_peaks_count = 0
-            
+
             # Find the retention time column index
             retention_time_col_idx = None
             for i, col in enumerate(df.columns):
                 if "保留时间" in str(col):
                     retention_time_col_idx = i
                     break
-            
+
             # Create a new DataFrame with the adjusted retention time column inserted after retention time
             if retention_time_col_idx is not None:
                 # Get list of columns
                 columns = list(df.columns)
-                
+
                 # Create a new column for adjusted retention time
                 df_with_adjusted = df.copy()
-                
+
                 # Calculate adjusted retention time (retention time - methane peak time)
                 adjusted_values = []
                 for i, row in df.iterrows():
@@ -747,29 +826,30 @@ class PONAResultDialog(QDialog):
                         # If retention time is not a number, set adjusted time to empty
                         adjusted_rt = ""
                     adjusted_values.append(adjusted_rt)
-                
+
                 # Insert the new column after retention time column
                 df_with_adjusted.insert(retention_time_col_idx + 1, "调整保留时间 (min)", adjusted_values)
-                
+
                 # Use the new DataFrame instead
                 df = df_with_adjusted
-            
+
             # Set up columns based on DataFrame plus our additional columns (reference peak, carbon number, retention index, match result, match status)
             num_columns = len(df.columns) + 5  # Add five columns
             self.results_table.setColumnCount(num_columns)
-            
+
             # Set up headers
             headers = []
             for col in df.columns:
                 headers.append(str(col))
-            headers.extend(["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])  # Add our new column headers
+            headers.extend(
+                ["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])  # Add our new column headers
             self.results_table.setHorizontalHeaderLabels(headers)
-            
+
             # Populate table with data
             for row_index, row_data in df.iterrows():
                 row_position = self.results_table.rowCount()
                 self.results_table.insertRow(row_position)
-                
+
                 # Fill data from DataFrame
                 for col_index, value in enumerate(row_data):
                     # Convert peak number (first column) to integer if it has decimal point
@@ -779,132 +859,122 @@ class PONAResultDialog(QDialog):
                         item = QTableWidgetItem(str(value))
                     item.setTextAlignment(Qt.AlignCenter)  # Center align the text
                     self.results_table.setItem(row_position, col_index, item)
-                
+
                 # Add reference peak dropdown using CustomDropdown
                 ref_peak_dropdown = TableCellDropdown(self.results_table)
-                
+
                 # Add items to the dropdown
                 for peak in self.reference_peaks:
                     ref_peak_dropdown.addItem(peak, peak)
-                
+
                 # Store row position for updating carbon number
                 ref_peak_dropdown.row = row_position
-                
+
                 # Connect signal to update carbon number
                 ref_peak_dropdown.itemSelected.connect(
                     lambda text, data, row=row_position: self.update_carbon_number_from_dropdown(row, data)
                 )
-                
+
                 # Create a container widget for the dropdown
                 cell_widget = QWidget()
                 cell_layout = QHBoxLayout(cell_widget)
                 cell_layout.setContentsMargins(2, 4, 2, 4)  # Add some padding to prevent content clipping
                 cell_layout.addWidget(ref_peak_dropdown)
-                
+
                 # Set the widget to the cell
                 self.results_table.setCellWidget(row_position, len(df.columns), cell_widget)
-                
+
                 # Add carbon number cell (initially empty)
                 carbon_item = QTableWidgetItem("")
                 carbon_item.setTextAlignment(Qt.AlignCenter)
                 carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
                 self.results_table.setItem(row_position, len(df.columns) + 1, carbon_item)
-                
+
                 # Add retention index cell (initially empty)
                 retention_index_item = QTableWidgetItem("")
                 retention_index_item.setTextAlignment(Qt.AlignCenter)
                 retention_index_item.setFlags(retention_index_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
                 self.results_table.setItem(row_position, len(df.columns) + 2, retention_index_item)
-                
+
                 # Add match result cell (initially empty)
                 match_result_item = QTableWidgetItem("")
                 match_result_item.setTextAlignment(Qt.AlignCenter)
                 match_result_item.setFlags(match_result_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
                 self.results_table.setItem(row_position, len(df.columns) + 3, match_result_item)
-                
+
                 # Add match status cell (initially empty)
                 match_status_item = QTableWidgetItem("")
                 match_status_item.setTextAlignment(Qt.AlignCenter)
                 match_status_item.setFlags(match_status_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
                 self.results_table.setItem(row_position, len(df.columns) + 4, match_status_item)
-            
+
             # Set column widths based on content
             self.results_table.resizeColumnsToContents()
-            
+
             # Ensure columns have reasonable widths
             ref_peak_col = len(df.columns)
             carbon_col = len(df.columns) + 1
             retention_index_col = len(df.columns) + 2
             match_result_col = len(df.columns) + 3
             match_status_col = len(df.columns) + 4
-            
+
             self.results_table.setColumnWidth(ref_peak_col, 150)  # Wider for custom dropdown
-            self.results_table.setColumnWidth(carbon_col, 60)     # Fixed width for carbon number
+            self.results_table.setColumnWidth(carbon_col, 60)  # Fixed width for carbon number
             self.results_table.setColumnWidth(retention_index_col, 200)  # Increased width for retention index
-            self.results_table.setColumnWidth(match_result_col, 150)     # Fixed width for match result
-            self.results_table.setColumnWidth(match_status_col, 100)     # Fixed width for match status
-            
+            self.results_table.setColumnWidth(match_result_col, 150)  # Fixed width for match result
+            self.results_table.setColumnWidth(match_status_col, 100)  # Fixed width for match status
+
             # Set width for adjusted retention time column if it exists
             if retention_time_col_idx is not None:
                 adjusted_rt_col = retention_time_col_idx + 1
                 self.results_table.setColumnWidth(adjusted_rt_col, 150)  # Increased width for adjusted retention time
-            
+
             # Make table visible
             self.results_table.setVisible(True)
-            
+
             # Update complete button state
             self.update_complete_button_state()
-            
+
         except Exception as e:
             print(f"Error loading integration results: {e}")
-    
+
     def update_carbon_number_from_dropdown(self, row, peak_data):
         """Update the carbon number based on selected reference peak from CustomDropdown"""
         # Check if a valid peak was selected
         if peak_data is None:
             return
-            
+
         # Get the column indices
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns (reference peak, carbon number, retention index, match result, match status)
         carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        
+
         # Update carbon number cell
         carbon_cell = self.results_table.item(row, carbon_col)
         if carbon_cell:
             carbon_number = self.carbon_numbers.get(peak_data, "")
             carbon_cell.setText(str(carbon_number))
-            
-            # Update retention index cell based on carbon number
-            retention_index_cell = self.results_table.item(row, retention_index_col)
-            if retention_index_cell and carbon_number != "":
-                try:
-                    # Calculate retention index as 100 * carbon number
-                    carbon_value = int(carbon_number)
-                    retention_index = 100 * carbon_value
-                    retention_index_cell.setText(str(retention_index))
-                except (ValueError, TypeError):
-                    # In case carbon number is not a valid integer
-                    retention_index_cell.setText("")
-            
+
+            # DO NOT update retention index here
+            # This will only be done when "核对完成" is clicked
+
             # Count the total number of filled reference peaks
             self.count_filled_reference_peaks()
-    
+
     def count_filled_reference_peaks(self):
         """Count how many reference peaks have been selected"""
         count = 0
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
         carbon_col = df_columns_count + 1
-        
+
         # Count all rows that have a non-empty carbon number
         for row in range(self.results_table.rowCount()):
             carbon_cell = self.results_table.item(row, carbon_col)
             if carbon_cell and carbon_cell.text() not in ["", "None"]:
                 count += 1
-        
+
         self.selected_peaks_count = count
         self.update_complete_button_state()
-    
+
     def update_complete_button_state(self):
         """Update the state of the complete button based on selected peaks count"""
         # Enable the complete button only if at least 2 reference peaks have been selected
@@ -912,7 +982,7 @@ class PONAResultDialog(QDialog):
             self.complete_btn.setEnabled(True)
         else:
             self.complete_btn.setEnabled(False)
-    
+
     def mark_as_completed(self):
         """Mark the current analysis as completed and calculate carbon numbers"""
         # Find all rows with reference peaks selected
@@ -920,43 +990,40 @@ class PONAResultDialog(QDialog):
         carbon_values = []
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
         carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        
+
         # Collect all rows that have reference peaks and their carbon numbers
         for row in range(self.results_table.rowCount()):
             carbon_cell = self.results_table.item(row, carbon_col)
             if carbon_cell and carbon_cell.text() not in ["", "None"]:
                 peak_rows.append(row)
                 carbon_values.append(carbon_cell.text())
-        
+
         # If no reference peaks, can't calculate
         if not peak_rows:
             return
-            
+
         # Apply carbon number calculation logic
-        
+
         # 1. From top to first reference peak: use first peak's carbon number
         first_carbon = carbon_values[0]
         for row in range(0, peak_rows[0]):
             carbon_cell = self.results_table.item(row, carbon_col)
             if carbon_cell:
                 carbon_cell.setText(first_carbon)
-                # Also update retention index
-                self.update_retention_index(row, carbon_col, retention_index_col)
-        
+                # DO NOT update retention index here
+
         # 2. Between reference peaks: use the preceding reference peak's carbon number
         for i in range(len(peak_rows) - 1):
             current_carbon = carbon_values[i]
             start_row = peak_rows[i] + 1  # Skip the peak row itself
             end_row = peak_rows[i + 1]
-            
+
             for row in range(start_row, end_row):
                 carbon_cell = self.results_table.item(row, carbon_col)
                 if carbon_cell:
                     carbon_cell.setText(current_carbon)
-                    # Also update retention index
-                    self.update_retention_index(row, carbon_col, retention_index_col)
-        
+                    # DO NOT update retention index here
+
         # 3. From last reference peak to bottom: use the second-to-last peak's carbon number
         if len(peak_rows) >= 2:
             # Use second-to-last peak's carbon number
@@ -964,65 +1031,280 @@ class PONAResultDialog(QDialog):
         else:
             # If only one peak, use its carbon number
             last_carbon = carbon_values[0]
-            
+
         # Apply to all rows after the last peak
         for row in range(peak_rows[-1] + 1, self.results_table.rowCount()):
             carbon_cell = self.results_table.item(row, carbon_col)
             if carbon_cell:
                 carbon_cell.setText(last_carbon)
-                # Also update retention index
-                self.update_retention_index(row, carbon_col, retention_index_col)
-        
+                # DO NOT update retention index here
+
         # Show verification message
         QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
-        
+
         # Change button text to "核对完成" and keep it enabled
         self.complete_btn.setText("核对完成")
         self.complete_btn.clicked.disconnect(self.mark_as_completed)  # Disconnect the old signal
         self.complete_btn.clicked.connect(self.verification_completed)  # Connect to new method
-    
-    def update_retention_index(self, row, carbon_col, retention_index_col):
-        """Update the retention index for a row based on its carbon number"""
-        carbon_cell = self.results_table.item(row, carbon_col)
-        retention_index_cell = self.results_table.item(row, retention_index_col)
-        
-        if carbon_cell and retention_index_cell:
-            carbon_text = carbon_cell.text()
-            if carbon_text not in ["", "None"]:
-                try:
-                    carbon_value = int(carbon_text)
-                    retention_index = 100 * carbon_value
-                    retention_index_cell.setText(str(retention_index))
-                except (ValueError, TypeError):
-                    # In case carbon number is not a valid integer
-                    retention_index_cell.setText("")
-            else:
-                retention_index_cell.setText("")
-    
+
     def verification_completed(self):
         """Handle the verification completion"""
+        # Show loading overlay
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_overlay.setVisible(True)
+
+        # Start spinner animation
+        self.spinner_movie.start()
+
+        # Disable button during loading
+        self.complete_btn.setEnabled(False)
+
+        # Start timer for 2 seconds
+        # TODO: 先设置10ms，做完再改回2000ms
+        self.loading_timer.start(10)  # 2000 ms = 2 seconds
+
+    def update_retention_index(self, row, carbon_col, retention_index_col):
+        """Update the retention index for a row based on its carbon number and retention time"""
+        df_columns_count = self.results_table.columnCount() - 5
+
+        # Get retention time column index (assume it's the second column, index 1)
+        retention_time_col = 1
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header:
+                retention_time_col = i
+                break
+
+        # Also find adjusted retention time column if it exists
+        adjusted_rt_col = None
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "调整保留时间" in header:
+                adjusted_rt_col = i
+                break
+
+        # Get the carbon cell and retention index cell
+        carbon_cell = self.results_table.item(row, carbon_col)
+        retention_index_cell = self.results_table.item(row, retention_index_col)
+
+        # Get retention time (use adjusted if available, otherwise use original)
+        rt_cell = None
+        if adjusted_rt_col is not None:
+            rt_cell = self.results_table.item(row, adjusted_rt_col)
+
+        if rt_cell is None or not rt_cell.text():
+            rt_cell = self.results_table.item(row, retention_time_col)
+
+        # Check if we have valid cells
+        if not (carbon_cell and retention_index_cell and rt_cell):
+            return
+
+        carbon_text = carbon_cell.text()
+        if carbon_text in ["", "None"]:
+            retention_index_cell.setText("")
+            return
+
+        # Try to get the retention time and carbon number
+        try:
+            retention_time = float(rt_cell.text())
+            carbon_number = int(carbon_text)
+
+            # Collect all reference peaks with valid carbon numbers
+            reference_data = []
+            for r in range(self.results_table.rowCount()):
+                r_carbon_cell = self.results_table.item(r, carbon_col)
+                if r_carbon_cell and r_carbon_cell.text() not in ["", "None"]:
+                    try:
+                        r_carbon = int(r_carbon_cell.text())
+                        r_rt_cell = None
+                        if adjusted_rt_col is not None:
+                            r_rt_cell = self.results_table.item(r, adjusted_rt_col)
+
+                        if r_rt_cell is None or not r_rt_cell.text():
+                            r_rt_cell = self.results_table.item(r, retention_time_col)
+
+                        if r_rt_cell and r_rt_cell.text():
+                            r_rt = float(r_rt_cell.text())
+                            reference_data.append((r_carbon, r_rt))
+                    except (ValueError, TypeError):
+                        continue
+
+            # Sort by carbon number
+            reference_data.sort(key=lambda x: x[0])
+
+            # If we don't have enough reference points, use simple calculation
+            if len(reference_data) < 2:
+                retention_index = 100 * carbon_number
+                retention_index_cell.setText(f"{retention_index:.4f}")
+                return
+
+            # Find the bracketing reference points
+            lower_ref = None
+            upper_ref = None
+
+            # Find reference points that bracket the retention time
+            for i in range(len(reference_data) - 1):
+                if reference_data[i][1] <= retention_time <= reference_data[i + 1][1]:
+                    lower_ref = reference_data[i]
+                    upper_ref = reference_data[i + 1]
+                    break
+
+            # If we couldn't find bracketing points, use the first two or last two
+            if lower_ref is None or upper_ref is None:
+                if retention_time < reference_data[0][1]:
+                    lower_ref = reference_data[0]
+                    upper_ref = reference_data[1]
+                else:
+                    lower_ref = reference_data[-2]
+                    upper_ref = reference_data[-1]
+
+            # Calculate retention index using the appropriate formula
+            if retention_time <= 20.0:
+                # Kovats formula with logarithms
+                n = lower_ref[0]
+                print(f"n: {n}")
+                log_t_x = math.log10(retention_time)
+                log_t_n = math.log10(lower_ref[1])
+                log_t_n_plus_1 = math.log10(upper_ref[1])
+
+                retention_index = 100 * (n + (log_t_x - log_t_n) / (log_t_n_plus_1 - log_t_n))
+            else:
+                # Linear formula (direct retention times)
+                n = lower_ref[0]
+                t_x = retention_time
+                t_n = lower_ref[1]
+                t_n_plus_1 = upper_ref[1]
+
+                retention_index = 100 * (n + (t_x - t_n) / (t_n_plus_1 - t_n))
+
+            # Format to 4 decimal places and set the value
+            retention_index_cell.setText(f"{retention_index:.4f}")
+
+        except (ValueError, TypeError, ZeroDivisionError) as e:
+            # In case of any error, clear the retention index
+            print(f"Error calculating retention index: {e}")
+            retention_index_cell.setText("")
+
+    def resizeEvent(self, event):
+        """Handle resize events to adjust the loading overlay"""
+        super().resizeEvent(event)
+        if self.loading_overlay.isVisible():
+            self.loading_overlay.setGeometry(self.rect())
+
+    def calculate_after_loading(self):
+        """Handle the calculation after loading animation"""
+        # Stop the timer
+        self.loading_timer.stop()
+
+        # Get the selected library information
+        library = None
+        if hasattr(self, 'parent') and self.parent():
+            parent_view = self.parent()
+            if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentData is not None:
+                library_index = parent_view.library_combo.currentData
+                data_manager = DataManager()
+                library = data_manager.get_library(library_index)
+
+        # Load reference data from library if available
+        reference_data = []
+        if library and library.get('file_path') and os.path.exists(library.get('file_path')):
+            try:
+                # Load the Excel file
+                library_excel_path = library.get('file_path')
+                library_name = library.get('name')
+
+                # Read the sheet with the same name as the library
+                import pandas as pd
+                try:
+                    lib_df = pd.read_excel(library_excel_path, sheet_name=library_name)
+
+                    # Find column names (case insensitive)
+                    rt_col = None
+                    category_col = None
+                    carbon_col = None
+
+                    for col in lib_df.columns:
+                        col_lower = str(col).lower()
+                        if 'rt' in col_lower:
+                            rt_col = col
+                        elif '物质类别' in col_lower or '二级分类' in col_lower:
+                            category_col = col
+                        elif '碳' in col_lower and '数' in col_lower:
+                            carbon_col = col
+
+                    # Extract reference data for n-alkanes
+                    if rt_col and category_col and carbon_col:
+                        for _, row in lib_df.iterrows():
+                            category = str(row[category_col]).strip()
+                            if '正构烷烃' in category:
+                                try:
+                                    carbon_num = int(row[carbon_col])
+                                    rt_value = float(row[rt_col])
+                                    reference_data.append((carbon_num, rt_value))
+                                except (ValueError, TypeError):
+                                    continue
+
+                    # Sort reference data by RT value
+                    reference_data.sort(key=lambda x: x[1])
+
+                    # Print debug information
+                    print(f"Found {len(reference_data)} reference n-alkanes from library:")
+                    for carbon, rt in reference_data:
+                        print(f"Carbon {carbon}: RT = {rt}")
+
+                except Exception as e:
+                    print(f"Error reading library sheet: {e}")
+            except Exception as e:
+                print(f"Error loading library file: {e}")
+
+        # Calculate retention indices for all rows
+        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+
+        try:
+            # Calculate retention index for all rows with carbon numbers
+            for row in range(self.results_table.rowCount()):
+                # If we have reference data from the library, use it
+                if reference_data and len(reference_data) >= 2:
+                    self.update_retention_index_with_library(row, carbon_col, retention_index_col, reference_data)
+                else:
+                    # Fall back to original method if no library data is available
+                    self.update_retention_index(row, carbon_col, retention_index_col)
+
+            success_message = "保留指数计算已完成\n\n采用了以下计算规则：\n- Kovats 保留指数公式 (使用标准库中的正构烷烃参考值)"
+        except Exception as e:
+            print(f"Error during retention index calculation: {e}")
+            success_message = f"保留指数计算过程中发生错误: {str(e)}"
+
+        # Stop spinner animation
+        self.spinner_movie.stop()
+
+        # Hide loading overlay
+        self.loading_overlay.setVisible(False)
+
         # Mark as completed and disable the button
         self.complete_btn.setText("已完成")
         self.complete_btn.setEnabled(False)
-        
-        # Here you would typically save the verified data
-        # For example:
-        # self.save_verified_data()
-    
+
+        # Show completion message
+        QMessageBox.information(self, "计算完成", success_message)
+
     def setup_results_table(self):
         """Set up styling and behavior for the results table"""
         # Set selection behavior
         self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.results_table.setSelectionMode(QTableWidget.SingleSelection)
-        
+
         # Set table properties
         self.results_table.setShowGrid(False)
         self.results_table.verticalHeader().setVisible(False)  # Hide row numbers
         self.results_table.verticalHeader().setDefaultSectionSize(50)  # Increase row height from 40 to 50
-        
+
         # Make columns stretch to fill available width
         self.results_table.horizontalHeader().setStretchLastSection(True)
-        
+
         # Style the horizontal header
         self.results_table.horizontalHeader().setStyleSheet("""
             QHeaderView::section:horizontal {
@@ -1038,7 +1320,7 @@ class PONAResultDialog(QDialog):
                 font-weight: bold;
             }
         """)
-        
+
         # Style the table
         self.results_table.setStyleSheet("""
             QTableWidget {
@@ -1059,11 +1341,11 @@ class PONAResultDialog(QDialog):
                 color: #333;
             }
         """)
-        
+
         # Setup scrollbars
         self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
         self.results_table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
-        
+
         # Style vertical scrollbar
         self.results_table.verticalScrollBar().setStyleSheet("""
             QScrollBar:vertical {
@@ -1087,7 +1369,7 @@ class PONAResultDialog(QDialog):
                 background: none;
             }
         """)
-        
+
         # Style horizontal scrollbar
         self.results_table.horizontalScrollBar().setStyleSheet("""
             QScrollBar:horizontal {
@@ -1110,4 +1392,123 @@ class PONAResultDialog(QDialog):
             QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
                 background: none;
             }
-        """) 
+        """)
+
+    def update_retention_index_with_library(self, row, carbon_col, retention_index_col, reference_data):
+        """Update the retention index for a row using reference data from the standard library"""
+        df_columns_count = self.results_table.columnCount() - 5
+
+        # Get retention time column index (assume it's the second column, index 1)
+        retention_time_col = 1
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header:
+                retention_time_col = i
+                break
+
+        # # Also find adjusted retention time column if it exists
+        # adjusted_rt_col = None
+        # for i in range(df_columns_count):
+        #     header = self.results_table.horizontalHeaderItem(i).text()
+        #     if "调整保留时间" in header:
+        #         adjusted_rt_col = i
+        #         break
+
+        # Get the retention index cell
+        retention_index_cell = self.results_table.item(row, retention_index_col)
+
+        # Get retention time (use adjusted if available, otherwise use original)
+        # rt_cell = None
+        # if adjusted_rt_col is not None:
+        #     rt_cell = self.results_table.item(row, adjusted_rt_col)
+
+        # if rt_cell is None or not rt_cell.text():
+        rt_cell = self.results_table.item(row, retention_time_col)
+
+        # Check if we have valid cells
+        if not (retention_index_cell and rt_cell):
+            return
+
+        # Try to get the retention time
+        try:
+            retention_time = float(rt_cell.text())
+
+            # Find the bracketing reference points from the library
+            lower_ref = None
+            upper_ref = None
+
+            # Sort reference data by retention time to ensure correct ordering
+            sorted_ref_data = sorted(reference_data, key=lambda x: x[1])
+
+            # Find n-alkanes that bracket the retention time
+            for i in range(len(sorted_ref_data) - 1):
+                if sorted_ref_data[i][1] <= retention_time <= sorted_ref_data[i + 1][1]:
+                    lower_ref = sorted_ref_data[i]
+                    upper_ref = sorted_ref_data[i + 1]
+                    break
+
+            # If we couldn't find bracketing points, use the closest pair
+            if lower_ref is None or upper_ref is None:
+                if retention_time < sorted_ref_data[0][1]:
+                    # If retention time is before first reference point
+                    # Use the first two reference points
+                    lower_ref = sorted_ref_data[0]
+                    upper_ref = sorted_ref_data[1]
+                else:
+                    # If retention time is after last reference point
+                    # Use the last two reference points
+                    lower_ref = sorted_ref_data[-2]
+                    upper_ref = sorted_ref_data[-1]
+
+            # Calculate retention index using the appropriate formula
+            if retention_time <= 20.0:
+                # Kovats formula with logarithms
+                # Debug print
+                print(
+                    f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
+
+                # Calculate retention index using Kovats formula with logarithms
+                # Make sure n is the carbon number of the lower reference
+                n = lower_ref[0]
+
+                # Calculate the logarithms
+                log_t_x = math.log10(retention_time)
+                log_t_n = math.log10(lower_ref[1])
+                log_t_n_plus_1 = math.log10(upper_ref[1])
+
+                # Apply the formula
+                retention_index = 100 * (n + (log_t_x - log_t_n) / (log_t_n_plus_1 - log_t_n))
+
+                # Print debug info
+                print(
+                    f"Calculation: 100 * ({n} + ({log_t_x} - {log_t_n}) / ({log_t_n_plus_1} - {log_t_n})) = {retention_index}")
+            else:
+                # Linear formula (direct retention times)
+                print(
+                    f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
+                n = lower_ref[0]
+                t_x = retention_time
+                t_n = lower_ref[1]
+                t_n_plus_1 = upper_ref[1]
+
+                retention_index = 100 * (n + (t_x - t_n) / (t_n_plus_1 - t_n))
+
+                # Print debug info
+                print(
+                    f"Calculation: 100 * ({n} + ({t_x} - {t_n}) / ({t_n_plus_1} - {t_n})) = {retention_index}")
+
+            # Make sure we don't have negative values (which would indicate an error)
+            if retention_index < 0:
+                print(f"Warning: Negative retention index calculated: {retention_index}")
+                if n > 0:
+                    # As a fallback, just use carbon number * 100
+                    retention_index = n * 100
+                    print(f"Fallback to basic index: {retention_index}")
+
+            # Format to 4 decimal places and set the value
+            retention_index_cell.setText(f"{retention_index:.4f}")
+
+        except (ValueError, TypeError, ZeroDivisionError) as e:
+            # In case of any error, clear the retention index
+            print(f"Error calculating retention index with library data: {e}")
+            retention_index_cell.setText("")
