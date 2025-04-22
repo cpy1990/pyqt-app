@@ -1,6 +1,7 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                            QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
-                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox)
+                           QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
+                           QDialog)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect
 from src.models.sample_data import SampleData
 from src.utils.data_manager import DataManager
@@ -439,32 +440,6 @@ class PONAAnalysisView(QWidget):
                 color: #888888;
             }
         """)
-        
-        # Add mark as completed button
-        self.complete_btn = QPushButton("标记完成")
-        self.complete_btn.setFixedSize(200, 40)
-        self.complete_btn.setEnabled(False)  # Initially disabled
-        self.complete_btn.clicked.connect(self.mark_as_completed)  # Connect click signal
-        self.complete_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #4990e2;
-                color: white;
-                border: none;
-                border-radius: 4px;
-                font-size: 14px;
-                font-weight: normal;
-            }
-            QPushButton:hover {
-                background-color: #3a76d8;
-            }
-            QPushButton:pressed {
-                background-color: #2a66c8;
-            }
-            QPushButton:disabled {
-                background-color: #cccccc;
-                color: #888888;
-            }
-        """)
 
         # Create button container for center alignment with fixed size policy
         btn_container = QWidget()
@@ -473,31 +448,9 @@ class PONAAnalysisView(QWidget):
         btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.addStretch()
         btn_layout.addWidget(self.analyze_btn)
-        btn_layout.addSpacing(20)  # Add space between buttons
-        btn_layout.addWidget(self.complete_btn)
         btn_layout.addStretch()
 
         main_layout.addWidget(btn_container)
-        main_layout.addSpacing(15)  # Add small space after button
-        
-        # Add container for results table
-        self.results_container = QWidget()
-        self.results_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        results_layout = QVBoxLayout(self.results_container)
-        results_layout.setContentsMargins(0, 0, 0, 0)  # Remove margins
-        
-        # Create table for results
-        self.results_table = QTableWidget()
-        self.results_table.setVisible(False)  # Initially hidden
-        
-        # Set the table to expand to fill available space
-        self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        
-        # Apply styling to the results table
-        self.setup_results_table()
-        
-        results_layout.addWidget(self.results_table)
-        main_layout.addWidget(self.results_container, 1)  # Give it a stretch factor of 1
         
         # Set widget background color
         self.setStyleSheet("""
@@ -516,10 +469,8 @@ class PONAAnalysisView(QWidget):
         """Enable the analyze button only when both dropdowns have selections"""
         if self.sample_combo.currentData is not None and self.library_combo.currentData is not None:
             self.analyze_btn.setEnabled(True)
-            # Complete button state will be handled by update_complete_button_state
         else:
             self.analyze_btn.setEnabled(False)
-            self.complete_btn.setEnabled(False)
 
     def load_samples(self):
         """Load samples into the sample combo box"""
@@ -649,13 +600,120 @@ class PONAAnalysisView(QWidget):
         if not excel_path or not os.path.exists(excel_path):
             return
         
-        self.display_integration_results(excel_path)
+        # Create and show the result dialog
+        dialog = PONAResultDialog(
+            parent=self,
+            reference_peaks=self.reference_peaks,
+            carbon_numbers=self.carbon_numbers,
+            excel_path=excel_path
+        )
+        dialog.exec_()
+
+class PONAResultDialog(QDialog):
+    """Dialog for displaying PONA analysis results"""
+    
+    def __init__(self, parent=None, reference_peaks=None, carbon_numbers=None, excel_path=None):
+        super().__init__(parent)
+        self.setWindowTitle("PONA分析结果")
+        self.resize(1300, 600)  # Increase width from 1000 to 1500 to accommodate all columns
+        
+        # Store references to data
+        self.reference_peaks = reference_peaks or []
+        self.carbon_numbers = carbon_numbers or {}
+        self.excel_path = excel_path
+        self.selected_peaks_count = 0
+        
+        # Initialize UI
+        self.init_ui()
+        
+        # If excel path is provided, load the data
+        if self.excel_path and os.path.exists(self.excel_path):
+            self.display_integration_results(self.excel_path)
+    
+    def init_ui(self):
+        # Create main layout
+        main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(20, 20, 20, 20)
+        main_layout.setSpacing(10)
+        
+        # Create results table
+        self.results_table = QTableWidget()
+        self.results_table.setVisible(False)  # Initially hidden
+        self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        
+        # Apply styling to the results table
+        self.setup_results_table()
+        
+        # Add table to layout
+        main_layout.addWidget(self.results_table, 1)
+        
+        # Add button container at the bottom
+        button_container = QWidget()
+        button_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        button_layout = QHBoxLayout(button_container)
+        button_layout.setContentsMargins(0, 10, 0, 0)
+        
+        # Add complete button
+        self.complete_btn = QPushButton("标记完成")
+        self.complete_btn.setFixedSize(200, 40)
+        self.complete_btn.setEnabled(False)  # Initially disabled
+        self.complete_btn.clicked.connect(self.mark_as_completed)
+        self.complete_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4990e2;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton:pressed {
+                background-color: #2a66c8;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #888888;
+            }
+        """)
+        
+        button_layout.addStretch()
+        button_layout.addWidget(self.complete_btn)
+        button_layout.addStretch()
+        
+        main_layout.addWidget(button_container)
+        
+        # Set widget background color
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f5f7fa;
+            }
+        """)
+        
+        self.setLayout(main_layout)
     
     def display_integration_results(self, excel_path):
         """Display integration results from the Excel file"""
         try:
             # Read the "积分结果" sheet
             df = pd.read_excel(excel_path, sheet_name="积分结果")
+            
+            # Read the "输入信息" sheet to get methane peak time
+            input_df = pd.read_excel(excel_path, sheet_name="输入信息")
+            
+            # Find methane peak time
+            methane_peak_time = None
+            for i in range(len(input_df)):
+                field_name = str(input_df.iloc[i, 1]).strip()  # B列
+                if field_name == "甲烷出峰时间:":
+                    methane_peak_time = input_df.iloc[i, 2]  # C列
+                    break
+                
+            # If methane_peak_time is None or not a valid number, set to 0
+            if methane_peak_time is None or not isinstance(methane_peak_time, (int, float)):
+                methane_peak_time = 0
             
             # Clear existing data
             self.results_table.clear()
@@ -664,15 +722,47 @@ class PONAAnalysisView(QWidget):
             # Reset selected peaks counter
             self.selected_peaks_count = 0
             
-            # Set up columns based on DataFrame plus our additional columns
-            num_columns = len(df.columns) + 2  # Add two columns for reference peak and carbon number
+            # Find the retention time column index
+            retention_time_col_idx = None
+            for i, col in enumerate(df.columns):
+                if "保留时间" in str(col):
+                    retention_time_col_idx = i
+                    break
+            
+            # Create a new DataFrame with the adjusted retention time column inserted after retention time
+            if retention_time_col_idx is not None:
+                # Get list of columns
+                columns = list(df.columns)
+                
+                # Create a new column for adjusted retention time
+                df_with_adjusted = df.copy()
+                
+                # Calculate adjusted retention time (retention time - methane peak time)
+                adjusted_values = []
+                for i, row in df.iterrows():
+                    rt_value = row[retention_time_col_idx]
+                    if isinstance(rt_value, (int, float)):
+                        adjusted_rt = round(rt_value - methane_peak_time, 3)
+                    else:
+                        # If retention time is not a number, set adjusted time to empty
+                        adjusted_rt = ""
+                    adjusted_values.append(adjusted_rt)
+                
+                # Insert the new column after retention time column
+                df_with_adjusted.insert(retention_time_col_idx + 1, "调整保留时间 (min)", adjusted_values)
+                
+                # Use the new DataFrame instead
+                df = df_with_adjusted
+            
+            # Set up columns based on DataFrame plus our additional columns (reference peak, carbon number, retention index, match result, match status)
+            num_columns = len(df.columns) + 5  # Add five columns
             self.results_table.setColumnCount(num_columns)
             
             # Set up headers
             headers = []
             for col in df.columns:
                 headers.append(str(col))
-            headers.extend(["参考峰", "碳数"])  # Add our new column headers
+            headers.extend(["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])  # Add our new column headers
             self.results_table.setHorizontalHeaderLabels(headers)
             
             # Populate table with data
@@ -719,15 +809,45 @@ class PONAAnalysisView(QWidget):
                 carbon_item.setTextAlignment(Qt.AlignCenter)
                 carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
                 self.results_table.setItem(row_position, len(df.columns) + 1, carbon_item)
+                
+                # Add retention index cell (initially empty)
+                retention_index_item = QTableWidgetItem("")
+                retention_index_item.setTextAlignment(Qt.AlignCenter)
+                retention_index_item.setFlags(retention_index_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
+                self.results_table.setItem(row_position, len(df.columns) + 2, retention_index_item)
+                
+                # Add match result cell (initially empty)
+                match_result_item = QTableWidgetItem("")
+                match_result_item.setTextAlignment(Qt.AlignCenter)
+                match_result_item.setFlags(match_result_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
+                self.results_table.setItem(row_position, len(df.columns) + 3, match_result_item)
+                
+                # Add match status cell (initially empty)
+                match_status_item = QTableWidgetItem("")
+                match_status_item.setTextAlignment(Qt.AlignCenter)
+                match_status_item.setFlags(match_status_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
+                self.results_table.setItem(row_position, len(df.columns) + 4, match_status_item)
             
             # Set column widths based on content
             self.results_table.resizeColumnsToContents()
             
-            # Ensure reference peak and carbon number columns have reasonable widths
+            # Ensure columns have reasonable widths
             ref_peak_col = len(df.columns)
             carbon_col = len(df.columns) + 1
+            retention_index_col = len(df.columns) + 2
+            match_result_col = len(df.columns) + 3
+            match_status_col = len(df.columns) + 4
+            
             self.results_table.setColumnWidth(ref_peak_col, 150)  # Wider for custom dropdown
-            self.results_table.setColumnWidth(carbon_col, 60)    # Fixed width for carbon number
+            self.results_table.setColumnWidth(carbon_col, 60)     # Fixed width for carbon number
+            self.results_table.setColumnWidth(retention_index_col, 200)  # Increased width for retention index
+            self.results_table.setColumnWidth(match_result_col, 150)     # Fixed width for match result
+            self.results_table.setColumnWidth(match_status_col, 100)     # Fixed width for match status
+            
+            # Set width for adjusted retention time column if it exists
+            if retention_time_col_idx is not None:
+                adjusted_rt_col = retention_time_col_idx + 1
+                self.results_table.setColumnWidth(adjusted_rt_col, 150)  # Increased width for adjusted retention time
             
             # Make table visible
             self.results_table.setVisible(True)
@@ -744,8 +864,10 @@ class PONAAnalysisView(QWidget):
         if peak_data is None:
             return
             
-        # Get the carbon number column index (last column)
-        carbon_col = self.results_table.columnCount() - 1
+        # Get the column indices
+        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns (reference peak, carbon number, retention index, match result, match status)
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
         
         # Update carbon number cell
         carbon_cell = self.results_table.item(row, carbon_col)
@@ -753,13 +875,26 @@ class PONAAnalysisView(QWidget):
             carbon_number = self.carbon_numbers.get(peak_data, "")
             carbon_cell.setText(str(carbon_number))
             
+            # Update retention index cell based on carbon number
+            retention_index_cell = self.results_table.item(row, retention_index_col)
+            if retention_index_cell and carbon_number != "":
+                try:
+                    # Calculate retention index as 100 * carbon number
+                    carbon_value = int(carbon_number)
+                    retention_index = 100 * carbon_value
+                    retention_index_cell.setText(str(retention_index))
+                except (ValueError, TypeError):
+                    # In case carbon number is not a valid integer
+                    retention_index_cell.setText("")
+            
             # Count the total number of filled reference peaks
             self.count_filled_reference_peaks()
     
     def count_filled_reference_peaks(self):
         """Count how many reference peaks have been selected"""
         count = 0
-        carbon_col = self.results_table.columnCount() - 1
+        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
+        carbon_col = df_columns_count + 1
         
         # Count all rows that have a non-empty carbon number
         for row in range(self.results_table.rowCount()):
@@ -777,7 +912,103 @@ class PONAAnalysisView(QWidget):
             self.complete_btn.setEnabled(True)
         else:
             self.complete_btn.setEnabled(False)
-
+    
+    def mark_as_completed(self):
+        """Mark the current analysis as completed and calculate carbon numbers"""
+        # Find all rows with reference peaks selected
+        peak_rows = []
+        carbon_values = []
+        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+        
+        # Collect all rows that have reference peaks and their carbon numbers
+        for row in range(self.results_table.rowCount()):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell and carbon_cell.text() not in ["", "None"]:
+                peak_rows.append(row)
+                carbon_values.append(carbon_cell.text())
+        
+        # If no reference peaks, can't calculate
+        if not peak_rows:
+            return
+            
+        # Apply carbon number calculation logic
+        
+        # 1. From top to first reference peak: use first peak's carbon number
+        first_carbon = carbon_values[0]
+        for row in range(0, peak_rows[0]):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell:
+                carbon_cell.setText(first_carbon)
+                # Also update retention index
+                self.update_retention_index(row, carbon_col, retention_index_col)
+        
+        # 2. Between reference peaks: use the preceding reference peak's carbon number
+        for i in range(len(peak_rows) - 1):
+            current_carbon = carbon_values[i]
+            start_row = peak_rows[i] + 1  # Skip the peak row itself
+            end_row = peak_rows[i + 1]
+            
+            for row in range(start_row, end_row):
+                carbon_cell = self.results_table.item(row, carbon_col)
+                if carbon_cell:
+                    carbon_cell.setText(current_carbon)
+                    # Also update retention index
+                    self.update_retention_index(row, carbon_col, retention_index_col)
+        
+        # 3. From last reference peak to bottom: use the second-to-last peak's carbon number
+        if len(peak_rows) >= 2:
+            # Use second-to-last peak's carbon number
+            last_carbon = carbon_values[-2]
+        else:
+            # If only one peak, use its carbon number
+            last_carbon = carbon_values[0]
+            
+        # Apply to all rows after the last peak
+        for row in range(peak_rows[-1] + 1, self.results_table.rowCount()):
+            carbon_cell = self.results_table.item(row, carbon_col)
+            if carbon_cell:
+                carbon_cell.setText(last_carbon)
+                # Also update retention index
+                self.update_retention_index(row, carbon_col, retention_index_col)
+        
+        # Show verification message
+        QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
+        
+        # Change button text to "核对完成" and keep it enabled
+        self.complete_btn.setText("核对完成")
+        self.complete_btn.clicked.disconnect(self.mark_as_completed)  # Disconnect the old signal
+        self.complete_btn.clicked.connect(self.verification_completed)  # Connect to new method
+    
+    def update_retention_index(self, row, carbon_col, retention_index_col):
+        """Update the retention index for a row based on its carbon number"""
+        carbon_cell = self.results_table.item(row, carbon_col)
+        retention_index_cell = self.results_table.item(row, retention_index_col)
+        
+        if carbon_cell and retention_index_cell:
+            carbon_text = carbon_cell.text()
+            if carbon_text not in ["", "None"]:
+                try:
+                    carbon_value = int(carbon_text)
+                    retention_index = 100 * carbon_value
+                    retention_index_cell.setText(str(retention_index))
+                except (ValueError, TypeError):
+                    # In case carbon number is not a valid integer
+                    retention_index_cell.setText("")
+            else:
+                retention_index_cell.setText("")
+    
+    def verification_completed(self):
+        """Handle the verification completion"""
+        # Mark as completed and disable the button
+        self.complete_btn.setText("已完成")
+        self.complete_btn.setEnabled(False)
+        
+        # Here you would typically save the verified data
+        # For example:
+        # self.save_verified_data()
+    
     def setup_results_table(self):
         """Set up styling and behavior for the results table"""
         # Set selection behavior
@@ -880,73 +1111,3 @@ class PONAAnalysisView(QWidget):
                 background: none;
             }
         """) 
-
-    def mark_as_completed(self):
-        """Mark the current analysis as completed and calculate carbon numbers"""
-        # Find all rows with reference peaks selected
-        peak_rows = []
-        carbon_values = []
-        carbon_col = self.results_table.columnCount() - 1
-        
-        # Collect all rows that have reference peaks and their carbon numbers
-        for row in range(self.results_table.rowCount()):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell and carbon_cell.text() not in ["", "None"]:
-                peak_rows.append(row)
-                carbon_values.append(carbon_cell.text())
-        
-        # If no reference peaks, can't calculate
-        if not peak_rows:
-            return
-            
-        # Apply carbon number calculation logic
-        
-        # 1. From top to first reference peak: use first peak's carbon number
-        first_carbon = carbon_values[0]
-        for row in range(0, peak_rows[0]):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell:
-                carbon_cell.setText(first_carbon)
-        
-        # 2. Between reference peaks: use the preceding reference peak's carbon number
-        for i in range(len(peak_rows) - 1):
-            current_carbon = carbon_values[i]
-            start_row = peak_rows[i] + 1  # Skip the peak row itself
-            end_row = peak_rows[i + 1]
-            
-            for row in range(start_row, end_row):
-                carbon_cell = self.results_table.item(row, carbon_col)
-                if carbon_cell:
-                    carbon_cell.setText(current_carbon)
-        
-        # 3. From last reference peak to bottom: use the second-to-last peak's carbon number
-        if len(peak_rows) >= 2:
-            # Use second-to-last peak's carbon number
-            last_carbon = carbon_values[-2]
-        else:
-            # If only one peak, use its carbon number
-            last_carbon = carbon_values[0]
-            
-        # Apply to all rows after the last peak
-        for row in range(peak_rows[-1] + 1, self.results_table.rowCount()):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell:
-                carbon_cell.setText(last_carbon)
-        
-        # Show verification message
-        QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
-        
-        # Change button text to "核对完成" and keep it enabled
-        self.complete_btn.setText("核对完成")
-        self.complete_btn.clicked.disconnect(self.mark_as_completed)  # Disconnect the old signal
-        self.complete_btn.clicked.connect(self.verification_completed)  # Connect to new method
-    
-    def verification_completed(self):
-        """Handle the verification completion"""
-        # Mark as completed and disable the button
-        self.complete_btn.setText("已完成")
-        self.complete_btn.setEnabled(False)
-        
-        # Here you would typically save the verified data
-        # For example:
-        # self.save_verified_data() 
