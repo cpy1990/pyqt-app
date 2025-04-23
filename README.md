@@ -50,7 +50,10 @@ If you prefer to build manually:
    ```bash
    pyinstaller pyqt-app.spec
    ```
-
+3. Build Exe:
+   ```bash
+   pyinstaller -F -w run.py
+   ```
 ## Data Storage
 
 When running the application normally, data is stored in:

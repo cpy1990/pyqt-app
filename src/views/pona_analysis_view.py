@@ -1384,6 +1384,7 @@ class PONAResultDialog(QDialog):
         """共享方法：计算保留指数并寻找匹配结果"""
         # 获取列索引
         df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
         carbon_col = df_columns_count + 1
         retention_index_col = df_columns_count + 2
         match_result_col = df_columns_count + 3
@@ -1541,6 +1542,10 @@ class PONAResultDialog(QDialog):
         
         # 对所有行清除现有结果并重新计算
         for row in range(self.results_table.rowCount()):
+            # 获取参考峰信息
+            ref_peak_item = self.results_table.item(row, ref_peak_col)
+            is_reference_peak = ref_peak_item and ref_peak_item.text() and ref_peak_item.text() != "请选择..."
+            
             # 清除当前匹配结果
             if self.results_table.cellWidget(row, match_result_col):
                 self.results_table.removeCellWidget(row, match_result_col)
@@ -1557,9 +1562,26 @@ class PONAResultDialog(QDialog):
             else:
                 self.update_retention_index(row, carbon_col, retention_index_col)
             
-            # 计算保留指数后查找匹配项
-            if library_data:
-                self.find_matches(row, retention_index_col, match_result_col, match_status_col, library_data)
+            # 对参考峰和非参考峰区别处理
+            if is_reference_peak:
+                # 对于参考峰, 设置匹配状态为"参考峰"
+                if not match_status_cell:
+                    match_status_cell = QTableWidgetItem("参考峰")
+                    match_status_cell.setTextAlignment(Qt.AlignCenter)
+                    self.results_table.setItem(row, match_status_col, match_status_cell)
+                else:
+                    match_status_cell.setText("参考峰")
+                match_status_cell.setBackground(QColor("#d4edda"))  # Light green background
+
+                # 设置匹配结果为参考峰的值，且不可修改
+                text_item = QTableWidgetItem(ref_peak_item.text())
+                text_item.setTextAlignment(Qt.AlignCenter)
+                text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)  # 不可编辑
+                self.results_table.setItem(row, match_result_col, text_item)
+            else:
+                # 对于非参考峰，计算保留指数后查找匹配项
+                if library_data:
+                    self.find_matches(row, retention_index_col, match_result_col, match_status_col, library_data)
         
         # 返回数据供调用者使用
         return library_data, reference_data
@@ -1692,7 +1714,7 @@ class PONAResultDialog(QDialog):
         self.button_layout.addStretch()
         
         # 显示完成消息
-        success_message = "保留指数计算和匹配已完成\n\n采用了以下计算规则：\n- Kovats 保留指数公式 (使用标准库中的正构烷烃参考值)"
+        success_message = "保留指数计算和匹配已完成。"
         QMessageBox.information(self, "计算完成", success_message)
 
     def perform_rematch(self):
@@ -2074,6 +2096,30 @@ class PONAResultDialog(QDialog):
     def find_matches(self, row, retention_index_col, match_result_col, match_status_col, library_data):
         """Find matches between calculated retention index and library data"""
         df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count  # 参考峰列
+
+        # Check if this row is a reference peak (has value in reference peak column)
+        ref_peak_item = self.results_table.item(row, ref_peak_col)
+        if ref_peak_item and ref_peak_item.text() and ref_peak_item.text() != "请选择...":
+            # This is a reference peak - set match status to "参考峰"
+            match_status_cell = self.results_table.item(row, match_status_col)
+            if not match_status_cell:
+                match_status_cell = QTableWidgetItem("参考峰")
+                match_status_cell.setTextAlignment(Qt.AlignCenter)
+                self.results_table.setItem(row, match_status_col, match_status_cell)
+            else:
+                match_status_cell.setText("参考峰")
+            match_status_cell.setBackground(QColor("#d4edda"))  # Light green background
+
+            # Set match result to the reference peak value and make it non-modifiable
+            text_item = QTableWidgetItem(ref_peak_item.text())
+            text_item.setTextAlignment(Qt.AlignCenter)
+            text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)  # Make it non-editable
+            if self.results_table.cellWidget(row, match_result_col):
+                self.results_table.removeCellWidget(row, match_result_col)
+            self.results_table.setItem(row, match_result_col, text_item)
+            
+            return  # Skip the normal matching process for reference peaks
         
         # Get retention time to determine which index type to use (Kovats or Linear)
         retention_time_col = 1
