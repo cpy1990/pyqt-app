@@ -164,26 +164,34 @@ class CustomDropdown(QWidget):
             self.showList()
 
     def showList(self):
+        """Override to adjust popup position for table cell usage"""
         if self.listWidget.count() == 0:
             return
 
-        # 更新弹出窗口的位置和大小
-        self.updatePopupGeometry()
-
-        # 选中第一项或之前选中的项
+        # 在顶部添加"清空选择"选项，但仅当已有选择时
+        # 首先移除之前可能存在的"清空选择"选项
+        if self.listWidget.count() > 0:
+            first_item = self.listWidget.item(0)
+            if first_item and first_item.text() == "清空选择":
+                self.listWidget.takeItem(0)
+                
+        # 仅当已有选择时添加"清空选择"选项
         if self.currentData is not None:
-            for i in range(self.listWidget.count()):
-                if self.listWidget.item(i).data(Qt.UserRole) == self.currentData:
-                    self.listWidget.setCurrentRow(i)
-                    break
-        elif self.listWidget.count() > 0 and not self.listWidget.currentItem():
-            self.listWidget.setCurrentRow(0)
+            # 在列表顶部添加"清空选择"选项
+            clear_item = QListWidgetItem("清空选择")
+            clear_item.setData(Qt.UserRole, None)  # 使用None作为数据值
+            self.listWidget.insertItem(0, clear_item)
 
-        # 显示弹出窗口
+        # Update popup position to open above the cell if near bottom of screen
+        inputGlobalRect = QRect(
+            self.input.mapToGlobal(QPoint(0, 0)),
+            self.input.size()
+        )
+
+        # Position and show popup
+        self.updatePopupGeometry()
         self.popup.show()
         self.popup.raise_()
-
-        # 设置焦点到列表，以便接收键盘事件
         self.listWidget.setFocus()
 
     def updatePopupGeometry(self):
@@ -225,8 +233,19 @@ class CustomDropdown(QWidget):
         self.popup.hide()
 
     def onItemSelected(self, item):
+        # 检查项目是否被禁用
+        if item.data(Qt.UserRole + 1) is not None and item.data(Qt.UserRole + 1) is False:
+            # 项目被禁用，不处理选择
+            return
+            
         self.currentText = item.text()
         self.currentData = item.data(Qt.UserRole)
+        
+        # 处理"清空选择"选项
+        if self.currentText == "清空选择":
+            self.currentText = "请选择..."
+            self.currentData = None
+        
         self.input.setText(self.currentText)
         self.hideList()
         self.itemSelected.emit(self.currentText, self.currentData)
@@ -250,6 +269,10 @@ class CustomDropdown(QWidget):
             # 选择当前高亮的项目
             current_item = self.listWidget.currentItem()
             if current_item:
+                # 检查项目是否被禁用
+                if current_item.data(Qt.UserRole + 1) is not None and current_item.data(Qt.UserRole + 1) is False:
+                    # 项目被禁用，不处理选择
+                    return
                 self.onItemSelected(current_item)
         elif key == Qt.Key_Escape:
             # ESC键关闭下拉列表
@@ -265,6 +288,7 @@ class TableCellDropdown(CustomDropdown):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(36)  # Adjust height to better fit table cell
+        self.previous_data = None  # 存储前一次选择的数据
 
         # Make sure the popup has the exact same style as the parent class
         self.popup.setStyleSheet("""
@@ -294,6 +318,11 @@ class TableCellDropdown(CustomDropdown):
                 background: #edf5ff;
                 color: #409eff;
             }
+            QListWidget::item:disabled {
+                color: #999999;
+                text-decoration: line-through;
+                background: transparent;
+            }
             QScrollBar:vertical {
                 border: none;
                 background-color: #f0f0f0;
@@ -320,6 +349,20 @@ class TableCellDropdown(CustomDropdown):
         """Override to adjust popup position for table cell usage"""
         if self.listWidget.count() == 0:
             return
+
+        # 在顶部添加"清空选择"选项，但仅当已有选择时
+        # 首先移除之前可能存在的"清空选择"选项
+        if self.listWidget.count() > 0:
+            first_item = self.listWidget.item(0)
+            if first_item and first_item.text() == "清空选择":
+                self.listWidget.takeItem(0)
+                
+        # 仅当已有选择时添加"清空选择"选项
+        if self.currentData is not None:
+            # 在列表顶部添加"清空选择"选项
+            clear_item = QListWidgetItem("清空选择")
+            clear_item.setData(Qt.UserRole, None)  # 使用None作为数据值
+            self.listWidget.insertItem(0, clear_item)
 
         # Update popup position to open above the cell if near bottom of screen
         inputGlobalRect = QRect(
@@ -630,6 +673,9 @@ class PONAResultDialog(QDialog):
         self.carbon_numbers = carbon_numbers or {}
         self.excel_path = excel_path
         self.selected_peaks_count = 0
+        
+        # 存储已被选择的参考峰
+        self.selected_reference_peaks = {}
         
         # Store dropdown selections for reverting
         self.stored_dropdown_selections = {}
@@ -974,7 +1020,8 @@ class PONAResultDialog(QDialog):
 
                 # Add reference peak dropdown using CustomDropdown
                 ref_peak_dropdown = TableCellDropdown(self.results_table)
-
+                ref_peak_dropdown.previous_data = None  # 初始化为None
+                
                 # Add items to the dropdown
                 for peak in self.reference_peaks:
                     ref_peak_dropdown.addItem(peak, peak)
@@ -985,6 +1032,11 @@ class PONAResultDialog(QDialog):
                 # Connect signal to update carbon number
                 ref_peak_dropdown.itemSelected.connect(
                     lambda text, data, row=row_position: self.update_carbon_number_from_dropdown(row, data)
+                )
+                
+                # 连接请求重新加载数据的信号
+                ref_peak_dropdown.requestReloadData.connect(
+                    lambda row=row_position: self.reload_dropdown_items(row)
                 )
 
                 # Create a container widget for the dropdown
@@ -1052,26 +1104,71 @@ class PONAResultDialog(QDialog):
 
     def update_carbon_number_from_dropdown(self, row, peak_data):
         """Update the carbon number based on selected reference peak from CustomDropdown"""
-        # Check if a valid peak was selected
-        if peak_data is None:
-            return
-
         # Get the column indices
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns (reference peak, carbon number, retention index, match result, match status)
         carbon_col = df_columns_count + 1
+        ref_peak_col = df_columns_count
+        retention_index_col = df_columns_count + 2
+
+        # Get the cell widget
+        cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+        if cell_widget:
+            # Find the dropdown inside the container
+            dropdown = None
+            for child in cell_widget.children():
+                if isinstance(child, TableCellDropdown):
+                    dropdown = child
+                    break
+            
+            if dropdown:
+                # 处理前一次的选择
+                previous_data = dropdown.previous_data
+                if previous_data in self.selected_reference_peaks:
+                    if self.selected_reference_peaks[previous_data] == row:
+                        # 如果是当前行占用了这个峰，释放它
+                        del self.selected_reference_peaks[previous_data]
+                
+                # 记录新的选择
+                if peak_data is not None:
+                    self.selected_reference_peaks[peak_data] = row
+                
+                # 更新dropdown的previous_data
+                dropdown.previous_data = peak_data
 
         # Update carbon number cell
         carbon_cell = self.results_table.item(row, carbon_col)
         if carbon_cell:
-            carbon_number = self.carbon_numbers.get(peak_data, "")
-            carbon_cell.setText(str(carbon_number))
+            if peak_data is None:
+                # 清空选择时，清空碳数
+                carbon_cell.setText("")
+                
+                # 同时清空保留指数
+                retention_index_cell = self.results_table.item(row, retention_index_col)
+                if retention_index_cell:
+                    retention_index_cell.setText("")
+            else:
+                carbon_number = self.carbon_numbers.get(peak_data, "")
+                carbon_cell.setText(str(carbon_number))
+                
+                # 不在这里计算保留指数，等到"核对完成"按钮点击时再统一计算
 
-            # DO NOT update retention index here
-            # This will only be done when "核对完成" is clicked
+        # Count the total number of filled reference peaks
+        self.count_filled_reference_peaks()
 
-            # Count the total number of filled reference peaks
-            self.count_filled_reference_peaks()
-
+    def get_available_peaks(self, row):
+        """获取当前行可用的参考峰列表"""
+        # 所有峰
+        all_peaks = self.reference_peaks.copy()
+        # 排除已被其他行选择的峰
+        available_peaks = []
+        
+        for peak in all_peaks:
+            # 如果峰没有被选择，或者是被当前行选择，则可用
+            if peak not in self.selected_reference_peaks or self.selected_reference_peaks[peak] == row:
+                available_peaks.append(peak)
+                
+        return available_peaks
+            
     def count_filled_reference_peaks(self):
         """Count how many reference peaks have been selected"""
         count = 0
@@ -1250,11 +1347,23 @@ class PONAResultDialog(QDialog):
 
     def restore_dropdowns(self):
         """Restore dropdowns with their previous selections"""
+        # 清空已选择的参考峰记录
+        self.selected_reference_peaks = {}
+        
         df_columns_count = self.results_table.columnCount() - 5
         ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
         retention_index_col = df_columns_count + 2
         match_result_col = df_columns_count + 3
         match_status_col = df_columns_count + 4
+        
+        # First pass: collect all selected reference peaks
+        for row in range(self.results_table.rowCount()):
+            if row in self.stored_dropdown_selections:
+                selection = self.stored_dropdown_selections[row]
+                if selection['data'] is not None:
+                    # Record this peak as selected by this row
+                    self.selected_reference_peaks[selection['data']] = row
         
         # Restore dropdowns for each row
         for row in range(self.results_table.rowCount()):
@@ -1267,6 +1376,15 @@ class PONAResultDialog(QDialog):
             # Add items to the dropdown
             for peak in self.reference_peaks:
                 ref_peak_dropdown.addItem(peak, peak)
+                
+                # Disable items that are already selected by other rows
+                if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
+                    # Find and disable the item
+                    for i in range(ref_peak_dropdown.listWidget.count()):
+                        item = ref_peak_dropdown.listWidget.item(i)
+                        if item.data(Qt.UserRole) == peak:
+                            item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                            break
             
             # Store row position for updating carbon number
             ref_peak_dropdown.row = row
@@ -1276,7 +1394,13 @@ class PONAResultDialog(QDialog):
                 lambda text, data, row=row: self.update_carbon_number_from_dropdown(row, data)
             )
             
-            # Restore previous selection if exists
+            # Connect signal to reload dropdown items
+            ref_peak_dropdown.requestReloadData.connect(
+                lambda row=row: self.reload_dropdown_items(row)
+            )
+            
+            # Check if a selection exists for this row
+            has_selection = False
             if row in self.stored_dropdown_selections:
                 selection = self.stored_dropdown_selections[row]
                 for i in range(ref_peak_dropdown.listWidget.count()):
@@ -1285,6 +1409,8 @@ class PONAResultDialog(QDialog):
                         ref_peak_dropdown.currentText = selection['text']
                         ref_peak_dropdown.currentData = selection['data']
                         ref_peak_dropdown.input.setText(selection['text'])
+                        ref_peak_dropdown.previous_data = selection['data']  # Set previous_data to track changes
+                        has_selection = selection['data'] is not None
                         break
             
             # Create a container widget for the dropdown
@@ -1296,7 +1422,13 @@ class PONAResultDialog(QDialog):
             # Set the widget to the cell
             self.results_table.setCellWidget(row, ref_peak_col, cell_widget)
             
-            # Clear retention index column (as requested by the user)
+            # Clear carbon number column only if no reference peak is selected
+            if not has_selection:
+                carbon_item = self.results_table.item(row, carbon_col)
+                if carbon_item:
+                    carbon_item.setText("")
+            
+            # Always clear retention index column - will be calculated on "核对完成"
             retention_index_item = self.results_table.item(row, retention_index_col)
             if retention_index_item:
                 retention_index_item.setText("")
@@ -1557,10 +1689,24 @@ class PONAResultDialog(QDialog):
                 match_status_cell.setBackground(QColor(0, 0, 0, 0))  # 透明背景
             
             # 重新计算保留指数
-            if reference_data and len(reference_data) >= 2:
-                self.update_retention_index_with_library(row, carbon_col, retention_index_col, reference_data)
+            if is_reference_peak:
+                # 对参考峰，保留指数=碳数*100
+                carbon_cell = self.results_table.item(row, carbon_col)
+                retention_index_cell = self.results_table.item(row, retention_index_col)
+                
+                if carbon_cell and carbon_cell.text() and retention_index_cell:
+                    try:
+                        carbon_number = int(carbon_cell.text())
+                        retention_index = carbon_number * 100
+                        retention_index_cell.setText(f"{retention_index:.4f}")
+                    except (ValueError, TypeError):
+                        retention_index_cell.setText("")
             else:
-                self.update_retention_index(row, carbon_col, retention_index_col)
+                # 对于非参考峰，使用正常的计算方法
+                if reference_data and len(reference_data) >= 2:
+                    self.update_retention_index_with_library(row, carbon_col, retention_index_col, reference_data)
+                else:
+                    self.update_retention_index(row, carbon_col, retention_index_col)
             
             # 对参考峰和非参考峰区别处理
             if is_reference_peak:
@@ -2470,3 +2616,53 @@ class PONAResultDialog(QDialog):
         )
         
         QMessageBox.information(self, "生成报告", report_message)
+
+    def reload_dropdown_items(self, row):
+        """重新加载下拉列表项，显示所有参考峰，但标记已被选择的为禁用状态"""
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        
+        # 获取当前行的下拉组件
+        cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+        if not cell_widget:
+            return
+            
+        # 查找下拉组件
+        dropdown = None
+        for child in cell_widget.children():
+            if isinstance(child, TableCellDropdown):
+                dropdown = child
+                break
+                
+        if not dropdown:
+            return
+            
+        # 保存当前选择
+        current_text = dropdown.currentText
+        current_data = dropdown.currentData
+        
+        # 清空并重新加载项目
+        dropdown.listWidget.clear()
+        
+        # 添加清空选择选项，如果当前有选择
+        if current_data is not None:
+            clear_item = QListWidgetItem("清空选择")
+            clear_item.setData(Qt.UserRole, None)
+            dropdown.listWidget.addItem(clear_item)
+        
+        # 添加所有参考峰，标记已被选择的为禁用状态
+        for peak in self.reference_peaks:
+            item = QListWidgetItem(peak)
+            item.setData(Qt.UserRole, peak)
+            
+            # 如果峰已被其他行选择，设置为禁用状态
+            if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
+                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)  # 禁用该项
+                item.setData(Qt.UserRole + 1, False)  # 标记为禁用
+                # 用灰色和删除线显示已被选择的项
+                item.setForeground(QColor("#999999"))
+            else:
+                item.setData(Qt.UserRole + 1, True)  # 标记为可用
+                
+            dropdown.listWidget.addItem(item)
+
