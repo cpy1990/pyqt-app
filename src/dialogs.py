@@ -1,5 +1,5 @@
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, 
-                            QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget)
+                            QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout)
 from PyQt5.QtCore import Qt, QDateTime
 import os
 import openpyxl
@@ -570,4 +570,290 @@ class MessageDialog(QDialog):
     def error(parent, title, message):
         """显示错误对话框"""
         dialog = MessageDialog(title, message, parent, "error")
-        return dialog.exec_() 
+        return dialog.exec_()
+
+
+class SampleInfoDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.sample_info = {}
+        self.file_path = ""
+        self.initUI()
+        
+    def initUI(self):
+        self.setWindowTitle('样品信息填写')
+        self.setFixedSize(700, 620)
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f8f9fa;
+                border-radius: 5px;
+            }
+            QLabel {
+                color: #333333;
+                font-size: 14px;
+                background-color: transparent;
+                margin: 0px;
+                padding: 0px;
+            }
+            QPushButton {
+                background-color: #4a86e8;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                padding: 8px 16px;
+                font-size: 14px;
+                min-width: 80px;
+            }
+            QPushButton:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton:pressed {
+                background-color: #2a66c8;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #666666;
+            }
+            QPushButton#cancel_button {
+                background-color: #f5f7fa;
+                color: #333333;
+                border: 1px solid #dddddd;
+            }
+            QPushButton#cancel_button:hover {
+                background-color: #e9ecef;
+            }
+            QPushButton#cancel_button:pressed {
+                background-color: #dee2e6;
+            }
+            QLineEdit {
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 3px 8px;
+                background-color: white;
+                font-size: 14px;
+                min-height: 22px;
+            }
+            QWidget {
+                background-color: #f8f9fa;
+            }
+        """)
+        
+        # 主布局
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(30, 15, 30, 20)  # 增加上边距
+        main_layout.setSpacing(0)
+        
+        # 文件选择区域
+        file_container = QWidget()
+        file_container.setFixedHeight(32)  # 略微增加高度
+        file_layout = QHBoxLayout(file_container)
+        file_layout.setContentsMargins(0, 0, 0, 0)
+        file_layout.setSpacing(5)
+        
+        file_label = QLabel('已选中文件:')
+        file_layout.addWidget(file_label)
+        
+        self.file_path_edit = QLineEdit()
+        self.file_path_edit.setReadOnly(True)
+        self.file_path_edit.setPlaceholderText("未选择文件")
+        file_layout.addWidget(self.file_path_edit)
+        
+        main_layout.addWidget(file_container)
+        
+        # 指示文本
+        instruction_container = QWidget()
+        instruction_container.setFixedHeight(24)  # 增加高度
+        instruction_layout = QHBoxLayout(instruction_container)
+        instruction_layout.setContentsMargins(0, 0, 0, 0)
+        
+        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填')
+        tip_label.setStyleSheet("color: #666666; font-size: 13px;")
+        instruction_layout.addWidget(tip_label)
+        
+        main_layout.addWidget(instruction_container)
+        
+        # 表单区域
+        form_container = QWidget()
+        form_layout = QVBoxLayout(form_container)
+        form_layout.setContentsMargins(0, 0, 0, 0)
+        form_layout.setSpacing(15)  # 增加表单行之间的间距
+        
+        # 表单行 1
+        row1 = QWidget()
+        row1_layout = QHBoxLayout(row1)
+        row1_layout.setContentsMargins(0, 0, 5, 5)
+        row1_layout.setSpacing(20)
+        self.add_form_field(row1_layout, "样品名称:", "sample_name")
+        self.add_form_field(row1_layout, "分析仪器:", "instrument")
+        form_layout.addWidget(row1)
+        
+        # 表单行 2
+        row2 = QWidget()
+        row2_layout = QHBoxLayout(row2)
+        row2_layout.setContentsMargins(0, 0, 5, 5)
+        row2_layout.setSpacing(20)
+        self.add_form_field(row2_layout, "样品类型:", "sample_type")
+        self.add_form_field(row2_layout, "测试方法/标准:", "test_method")
+        form_layout.addWidget(row2)
+        
+        # 表单行 3
+        row3 = QWidget()
+        row3_layout = QHBoxLayout(row3)
+        row3_layout.setContentsMargins(0, 0, 5, 5)
+        row3_layout.setSpacing(20)
+        self.add_form_field(row3_layout, "送样单位:", "submitting_unit")
+        self.add_form_field(row3_layout, "进样量:", "injection_volume")
+        form_layout.addWidget(row3)
+        
+        # 表单行 4
+        row4 = QWidget()
+        row4_layout = QHBoxLayout(row4)
+        row4_layout.setContentsMargins(0, 0, 5, 5)
+        row4_layout.setSpacing(20)
+        self.add_form_field(row4_layout, "送样人:", "submitter")
+        self.add_form_field(row4_layout, "色谱柱:", "column")
+        form_layout.addWidget(row4)
+        
+        # 表单行 5
+        row5 = QWidget()
+        row5_layout = QHBoxLayout(row5)
+        row5_layout.setContentsMargins(0, 0, 5, 5)
+        row5_layout.setSpacing(20)
+        self.add_form_field(row5_layout, "检测器:", "detector")
+        self.add_form_field(row5_layout, "载气:", "carrier_gas")
+        form_layout.addWidget(row5)
+        
+        # 表单行 6
+        # ow6 = QWidget()
+        row6 = QWidget()
+        row6_layout = QHBoxLayout(row6)
+        row6_layout.setContentsMargins(0, 0, 5, 5)
+        row6_layout.setSpacing(20)
+        self.add_form_field(row6_layout, "甲烷出峰时间:", "methane_time", True)
+        self.add_form_field(row6_layout, "色谱处理软件:", "chroma_software")
+        form_layout.addWidget(row6)
+        
+        main_layout.addWidget(form_container)
+        main_layout.addStretch(1)
+        
+        # 底部按钮
+        footer_widget = QWidget()
+        footer_widget.setFixedHeight(45)  # 增加按钮区域高度
+        footer_layout = QHBoxLayout(footer_widget)
+        footer_layout.setContentsMargins(0, 5, 0, 0)  # 增加上边距
+        
+        button_container = QWidget()
+        button_layout = QHBoxLayout(button_container)
+        button_layout.setContentsMargins(0, 0, 0, 0)
+        button_layout.setSpacing(20)
+        
+        self.cancel_button = QPushButton('取消')
+        self.cancel_button.setObjectName("cancel_button")
+        self.cancel_button.setFixedSize(120, 32)
+        
+        self.import_button = QPushButton('确认导入')
+        self.import_button.setObjectName("import_button")
+        self.import_button.setStyleSheet("""
+            QPushButton#import_button {
+                background-color: #4a86e8;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-weight: bold;
+            }
+            QPushButton#import_button:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton#import_button:disabled {
+                background-color: #cccccc;
+                color: #666666;
+            }
+        """)
+        self.import_button.setFixedSize(120, 32)
+        self.import_button.setEnabled(False)  # 初始状态为禁用
+        
+        self.cancel_button.clicked.connect(self.reject)
+        self.import_button.clicked.connect(self.accept)
+        
+        button_layout.addStretch()
+        button_layout.addWidget(self.cancel_button)
+        button_layout.addWidget(self.import_button)
+        button_layout.addStretch()
+        
+        footer_layout.addWidget(button_container)
+        main_layout.addWidget(footer_widget)
+        
+        # 添加甲烷出峰时间字段的文本变化监听
+        self.methane_time_edit.textChanged.connect(self.validate_methane_time)
+    
+    def add_form_field(self, layout, label_text, field_name, required=False):
+        """创建单个表单字段并添加到布局中"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 10)  # 添加底部边距
+        field_layout.setSpacing(6)  # 适度增加标签和输入框之间的间距
+        
+        # 标签
+        label = QLabel(label_text)
+        if required:
+            label.setText(f"{label_text} *")
+            label.setStyleSheet("color: #333333; font-weight: bold;")
+        field_layout.addWidget(label)
+        
+        # 输入框
+        edit = QLineEdit()
+        edit.setObjectName(field_name)
+        edit.setFixedHeight(30)  # 增加输入框高度
+        field_layout.addWidget(edit)
+        
+        # 保存引用以便后续访问
+        setattr(self, f"{field_name}_edit", edit)
+        
+        # 添加到主布局
+        layout.addWidget(field_container)
+    
+    def set_file_path(self, file_path):
+        """设置所选文件路径"""
+        self.file_path = file_path
+        if os.path.isfile(file_path):
+            self.file_path_edit.setText(file_path)
+            self.file_path_edit.setToolTip(file_path)
+        else:
+            # 如果是多文件选择的描述文本
+            self.file_path_edit.setText(file_path)
+            self.file_path_edit.setToolTip(file_path)
+            
+        self.file_path_edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                min-height: 25px;
+                color: #28a745;
+            }
+        """)
+    
+    def validate_methane_time(self):
+        """验证甲烷出峰时间是否已填写，更新确认按钮状态"""
+        methane_time = self.methane_time_edit.text().strip()
+        self.import_button.setEnabled(len(methane_time) > 0)
+    
+    def get_sample_info(self):
+        """获取样品信息"""
+        self.sample_info = {
+            'sample_name': self.sample_name_edit.text().strip(),
+            'instrument': self.instrument_edit.text().strip(),
+            'sample_type': self.sample_type_edit.text().strip(),
+            'test_method': self.test_method_edit.text().strip(),
+            'submitting_unit': self.submitting_unit_edit.text().strip(),
+            'injection_volume': self.injection_volume_edit.text().strip(),
+            'submitter': self.submitter_edit.text().strip(),
+            'column': self.column_edit.text().strip(),
+            'detector': self.detector_edit.text().strip(),
+            'carrier_gas': self.carrier_gas_edit.text().strip(),
+            'methane_time': self.methane_time_edit.text().strip(),
+            'chroma_software': self.chroma_software_edit.text().strip(),
+        }
+        return self.sample_info 

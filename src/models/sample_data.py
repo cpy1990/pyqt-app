@@ -27,11 +27,26 @@ class SampleData(QObject):
         # 加载数据
         self.load_data()
         
-    def extract_sample_name(self, excel_file):
-        """从Excel文件中提取样品名称"""
+    def extract_sample_name(self, file_path):
+        """从文件中提取样品名称（支持Excel和CSV格式）"""
         try:
-            # 读取第一个sheet
-            df = pd.read_excel(excel_file, sheet_name=0)
+            if file_path.lower().endswith(('.xlsx', '.xls')):
+                # 读取第一个sheet
+                df = pd.read_excel(file_path, sheet_name=0)
+            elif file_path.lower().endswith('.csv'):
+                # 尝试多种编码格式读取CSV文件
+                encodings = ['utf-8', 'gbk', 'gb2312', 'latin1']
+                for encoding in encodings:
+                    try:
+                        df = pd.read_csv(file_path, encoding=encoding)
+                        break
+                    except UnicodeDecodeError:
+                        if encoding == encodings[-1]:  # 如果是最后一种编码方式也失败了
+                            raise
+                        continue
+            else:
+                logger.error(f"不支持的文件格式: {file_path}")
+                return "NULL"
             
             # 查找"字段名称"列（B列）和"值"列（C列）
             for i in range(len(df)):
@@ -43,10 +58,10 @@ class SampleData(QObject):
                         return "NULL"
                     return str(sample_name).strip()
             
-            logger.warning(f"无法从文件中提取样品名称: {excel_file}")
+            logger.warning(f"无法从文件中提取样品名称: {file_path}")
             return "NULL"
         except Exception as e:
-            logger.error(f"读取Excel文件时出错: {e}")
+            logger.error(f"读取文件时出错: {e}")
             return "NULL"
         
     def load_data(self):
@@ -180,21 +195,86 @@ class SampleData(QObject):
             logger.error(f"验证Excel文件时出错: {e}")
             return False, f"文件验证过程出错: {str(e)}"
 
-    def add_sample(self, source_file_path):
-        """添加新样品，允许重复的样品名称"""
-        # 首先验证Excel文件
-        is_valid, error_message = self.validate_excel_file(source_file_path)
+    def validate_csv_file(self, file_path):
+        """验证CSV文件是否符合要求
+        
+        Returns:
+            tuple: (是否通过验证, 错误信息)
+        """
+        try:
+            # 1. 检查文件大小
+            file_size = os.path.getsize(file_path)
+            max_size = 10 * 1024 * 1024  # 10MB in bytes
+            if file_size > max_size:
+                return False, f"文件大小超过10MB限制 (当前大小: {file_size / (1024 * 1024):.2f}MB)"
+
+            # 2. 尝试多种编码格式读取CSV文件
+            df = None
+            encodings = ['utf-8', 'gbk', 'gb2312', 'latin1']
+            last_error = None
+            
+            for encoding in encodings:
+                try:
+                    df = pd.read_csv(file_path, encoding=encoding)
+                    break
+                except UnicodeDecodeError as e:
+                    last_error = e
+                    continue
+            
+            if df is None:
+                return False, f"无法读取CSV文件，请检查文件编码格式: {str(last_error)}"
+            
+            # 检查行数
+            if len(df) > 5000:
+                return False, f"CSV文件行数超过5000行限制 (当前行数: {len(df)})"
+
+            # 3. 只检查是否至少有两列
+            if len(df.columns) < 2:
+                return False, f"CSV文件至少需要2列 (当前列数: {len(df.columns)})"
+
+            return True, ""
+                
+        except Exception as e:
+            logger.error(f"验证CSV文件时出错: {e}")
+            return False, f"文件验证过程出错: {str(e)}"
+
+    def add_sample(self, source_file_path, sample_info=None):
+        """添加新样品，允许重复的样品名称，支持Excel和CSV文件
+        
+        Args:
+            source_file_path: 源文件路径
+            sample_info: 样品信息字典，包含用户填写的表单数据
+        """
+        # 首先验证文件格式
+        file_ext = os.path.splitext(source_file_path)[1].lower()
+        
+        # 根据文件扩展名选择验证方法
+        if file_ext in ['.xlsx', '.xls']:
+            # 验证Excel文件
+            is_valid, error_message = self.validate_excel_file(source_file_path)
+        elif file_ext == '.csv':
+            # 验证CSV文件
+            is_valid, error_message = self.validate_csv_file(source_file_path)
+        else:
+            is_valid = False
+            error_message = f"不支持的文件格式: {file_ext}"
+            
         if not is_valid:
-            logger.error(f"Excel文件验证失败: {error_message}")
+            logger.error(f"文件验证失败: {error_message}")
             return None, error_message
 
         # 获取当前时间戳
         current_datetime = QDateTime.currentDateTime()
         
-        # 从Excel文件中提取样品名称
-        sample_name = self.extract_sample_name(source_file_path)
+        # 使用用户提供的样品名称或从文件中提取
+        sample_name = None
+        if sample_info and sample_info.get('sample_name'):
+            sample_name = sample_info['sample_name']
         
-        # 复制Excel文件到应用目录
+        if not sample_name:
+            sample_name = self.extract_sample_name(source_file_path)
+        
+        # 复制文件到应用目录
         file_name = os.path.basename(source_file_path)
         # 添加时间戳避免文件名冲突
         timestamp = current_datetime.toString("yyyyMMdd_hhmmss")
@@ -206,7 +286,7 @@ class SampleData(QObject):
             shutil.copy2(source_file_path, saved_file_path)
             logger.info(f"已复制 {source_file_path} 到 {saved_file_path}")
         except Exception as e:
-            error_msg = f"保存Excel文件时出错: {str(e)}"
+            error_msg = f"保存文件时出错: {str(e)}"
             logger.error(error_msg)
             return None, error_msg
 
@@ -218,6 +298,22 @@ class SampleData(QObject):
             "file_path": saved_file_path,
             "original_file_path": source_file_path
         }
+        
+        # 添加用户提供的额外信息
+        if sample_info:
+            sample.update({
+                "instrument": sample_info.get("instrument", ""),
+                "sample_type": sample_info.get("sample_type", ""),
+                "test_method": sample_info.get("test_method", ""),
+                "submitting_unit": sample_info.get("submitting_unit", ""),
+                "injection_volume": sample_info.get("injection_volume", ""),
+                "submitter": sample_info.get("submitter", ""),
+                "column": sample_info.get("column", ""),
+                "detector": sample_info.get("detector", ""),
+                "carrier_gas": sample_info.get("carrier_gas", ""),
+                "methane_time": sample_info.get("methane_time", ""),
+                "chroma_software": sample_info.get("chroma_software", "")
+            })
         
         # 递增ID计数器
         self.next_id += 1

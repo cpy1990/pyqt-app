@@ -7,7 +7,7 @@ from models.sample_data import SampleData
 import os
 import shutil
 
-from src.dialogs import MessageDialog
+from src.dialogs import MessageDialog, SampleInfoDialog
 
 
 class SampleImportView(QWidget):
@@ -111,33 +111,57 @@ class SampleImportView(QWidget):
             self.add_sample_row(sample, index)
 
     def import_samples(self):
+        # 先显示文件选择对话框
         file_dialog = QFileDialog(self)
         file_dialog.setFileMode(QFileDialog.ExistingFiles)
-        file_dialog.setNameFilter("Excel Files (*.xlsx *.xls)")
+        file_dialog.setNameFilter("Excel Files (*.xlsx *.xls);;CSV Files (*.csv);;All Files (*.*)")
+        file_dialog.selectNameFilter("CSV Files (*.csv)")
 
-        if file_dialog.exec_():
-            filenames = file_dialog.selectedFiles()
-            imported_count = 0
-            last_imported_sample = None
+        if not file_dialog.exec_():
+            return  # 用户取消了文件选择
             
-            for filename in filenames:
-                sample, error_message = self.sample_data.add_sample(filename)
-                if error_message:
-                    MessageDialog.error(self, '错误', error_message)
-                elif sample:
-                    imported_count += 1
-                    last_imported_sample = sample
+        filenames = file_dialog.selectedFiles()
+        if not filenames:
+            return  # 没有选择任何文件
+            
+        # 显示样品信息对话框
+        info_dialog = SampleInfoDialog(self)
+        
+        # 设置选择的文件路径到对话框
+        if len(filenames) == 1:
+            info_dialog.set_file_path(filenames[0])
+        else:
+            info_dialog.set_file_path(f"已选择 {len(filenames)} 个文件")
+        
+        if info_dialog.exec_() != 1:  # 如果用户取消了，就退出
+            return
+            
+        # 获取用户填写的信息
+        sample_info = info_dialog.get_sample_info()
+        
+        # 导入选择的文件
+        imported_count = 0
+        last_imported_sample = None
+        
+        for filename in filenames:
+            # 将样品信息传递给add_sample方法
+            sample, error_message = self.sample_data.add_sample(filename, sample_info)
+            if error_message:
+                MessageDialog.error(self, '错误', error_message)
+            elif sample:
+                imported_count += 1
+                last_imported_sample = sample
 
-            if imported_count > 0:
-                # 强制从文件系统重新加载样品数据
-                samples = self.sample_data.get_samples(reload=True)
-                
-                # 清空表格并重新加载所有数据
-                self.load_samples()
-                
-                MessageDialog.information(self, "导入成功", f"成功导入 {imported_count} 个样品文件")
-            else:
-                MessageDialog.warning(self, "导入失败", "没有成功导入任何文件")
+        if imported_count > 0:
+            # 强制从文件系统重新加载样品数据
+            samples = self.sample_data.get_samples(reload=True)
+            
+            # 清空表格并重新加载所有数据
+            self.load_samples()
+            
+            MessageDialog.information(self, "导入成功", f"成功导入 {imported_count} 个样品文件")
+        else:
+            MessageDialog.warning(self, "导入失败", "没有成功导入任何文件")
 
     def add_sample_row(self, sample, display_index=None):
         row = self.table.rowCount()
