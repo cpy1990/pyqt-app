@@ -1,5 +1,7 @@
-from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, 
-                            QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout)
+import traceback
+
+from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
+                             QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout)
 from PyQt5.QtCore import Qt, QDateTime
 import os
 import openpyxl
@@ -108,42 +110,43 @@ class AddLibraryDialog(QDialog):
                 opacity: 200;
             }
         """)
-        
+
         browse_button = QPushButton('浏览...')
         browse_button.setFixedSize(80, 32)
         browse_button.clicked.connect(self.browse_file)
-        
+
         file_layout.addWidget(self.file_path_edit)
         file_layout.addWidget(browse_button)
-        
+
         layout.addLayout(file_layout)
         layout.addStretch()
-        
+
         # 按钮区域
         buttons_layout = QHBoxLayout()
         buttons_layout.setContentsMargins(40, 0, 40, 0)
         buttons_layout.setSpacing(20)
-        
+
         self.cancel_button = QPushButton('取消')
         self.cancel_button.setObjectName("cancel_button")
         self.ok_button = QPushButton('确定')
-        
+
         self.cancel_button.clicked.connect(self.reject)
         self.ok_button.clicked.connect(self.accept)
-        
+
         buttons_layout.addStretch()
         buttons_layout.addWidget(self.cancel_button)
         buttons_layout.addWidget(self.ok_button)
         buttons_layout.addStretch()
-        
+
         layout.addLayout(buttons_layout)
-        
+
         self.setLayout(layout)
-        
+
     def browse_file(self):
         file_dialog = QFileDialog()
-        file_path, _ = file_dialog.getOpenFileName(self, '选择标准库文件', '', 'Excel Files (*.xlsx *.xls);;All Files (*)')
-        
+        file_path, _ = file_dialog.getOpenFileName(self, '选择标准库文件', '',
+                                                   'Excel Files (*.xlsx *.xls);;All Files (*)')
+
         if file_path:
             self.file_path = file_path
             # 显示完整的文件路径
@@ -312,19 +315,22 @@ class AddLibraryDialog(QDialog):
             if not self.validate_excel_file_size():
                 return False
 
-            wb = openpyxl.load_workbook(self.file_path, read_only=True)
+            wb = openpyxl.load_workbook(self.file_path, read_only=False)
             self.sheet_names = []
-            
+
             # Validate each sheet
             for sheet_name in wb.sheetnames:
+                if sheet_name == "导出摘要":
+                    continue
+
                 sheet = wb[sheet_name]
-                
+
                 # Check row count
                 row_count = sheet.max_row
                 if row_count > 5000:
                     MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 行数超过限制 (5000行)')
                     return False
-                
+
                 # Check column count (excluding empty columns)
                 max_col = 0
                 for row in sheet.iter_rows(min_row=1, max_row=1):
@@ -335,28 +341,29 @@ class AddLibraryDialog(QDialog):
                 if max_col != 20:
                     MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 列数不符合要求 (20列)')
                     return False
-                
+
                 # Validate sheet contents
                 is_valid, error_msg = self.validate_sheet_contents(sheet)
                 if not is_valid:
                     MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" {error_msg}')
                     return False
-            
+
             self.sheet_names = wb.sheetnames
             return True
         except Exception as e:
+            traceback.print_stack()
             MessageDialog.error(self, '错误', f'解析Excel文件失败: {str(e)}')
             return False
-    
+
     def accept(self):
         if not self.file_path:
             MessageDialog.warning(self, '警告', '请选择标准库文件')
             return
-        
+
         # Parse the Excel file to get sheet names
         if not self.parse_excel_sheets():
             return
-            
+
         super().accept()
 
 
