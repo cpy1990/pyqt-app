@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                             QDialog)
+                             QDialog, QInputDialog, QProgressBar)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap
 from PyQt5.QtCore import QFile
@@ -628,11 +628,14 @@ class PONAAnalysisView(QWidget):
 
     def start_analysis(self):
         """Start PONA analysis using the selected sample and library"""
+        print("Starting PONA analysis...")
         if self.sample_combo.currentData is None or self.library_combo.currentData is None:
+            print("No sample or library selected!")
             return
 
         sample_id = self.sample_combo.currentData
         library_index = self.library_combo.currentData
+        print(f"Selected sample ID: {sample_id}, library index: {library_index}")
 
         # Get selected sample
         all_samples = self.sample_data.get_samples(reload=False)
@@ -643,27 +646,64 @@ class PONAAnalysisView(QWidget):
                 break
 
         if not selected_sample:
+            print("Could not find selected sample!")
             return
 
         # Load integration results from the Excel file
         excel_path = selected_sample.get('file_path')
+        print(f"Sample file path: {excel_path}")
         if not excel_path or not os.path.exists(excel_path):
+            print(f"Excel file does not exist: {excel_path}")
+            QMessageBox.critical(self, "文件错误", f"无法找到样品文件: {excel_path}")
             return
 
+        # Get the methane peak time that was saved when the sample was imported
+        methane_time = 0.0  # Default value
+        if "methane_time" in selected_sample and selected_sample["methane_time"]:
+            try:
+                # Try to convert the methane time to float
+                methane_time = float(selected_sample["methane_time"])
+                print(f"Using saved methane time: {methane_time}")
+            except (ValueError, TypeError):
+                print(f"Error converting saved methane time: {selected_sample['methane_time']}")
+        
+        # If methane time is not available or invalid, ask the user
+        if methane_time <= 0:
+            methane_time, ok = QInputDialog.getDouble(
+                self,
+                "甲烷出峰时间",
+                "请输入本次实验的甲烷出峰时间 (min):",
+                0.0, 0.0, 100.0, 3
+            )
+            
+            if not ok:
+                print("User cancelled methane time dialog")
+                return  # User cancelled the dialog
+
+        print(f"Creating result dialog with methane peak time: {methane_time}")
         # Create and show the result dialog
-        dialog = PONAResultDialog(
-            parent=self,
-            reference_peaks=self.reference_peaks,
-            carbon_numbers=self.carbon_numbers,
-            excel_path=excel_path
-        )
-        dialog.exec_()
+        try:
+            dialog = PONAResultDialog(
+                parent=self,
+                reference_peaks=self.reference_peaks,
+                carbon_numbers=self.carbon_numbers,
+                excel_path=excel_path,
+                methane_peak_time=methane_time
+            )
+            print("Dialog created successfully")
+            result = dialog.exec_()
+            print(f"Dialog closed with result: {result}")
+        except Exception as e:
+            print(f"Error creating or showing dialog: {e}")
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "错误", f"打开分析结果对话框时出错: {str(e)}")
 
 
 class PONAResultDialog(QDialog):
     """Dialog for displaying PONA analysis results"""
 
-    def __init__(self, parent=None, reference_peaks=None, carbon_numbers=None, excel_path=None):
+    def __init__(self, parent=None, reference_peaks=None, carbon_numbers=None, excel_path=None, methane_peak_time=None):
         super().__init__(parent)
         self.setWindowTitle("PONA分析结果")
         self.resize(1300, 600)  # Increase width from 1000 to 1500 to accommodate all columns
@@ -672,6 +712,7 @@ class PONAResultDialog(QDialog):
         self.reference_peaks = reference_peaks or []
         self.carbon_numbers = carbon_numbers or {}
         self.excel_path = excel_path
+        self.methane_peak_time = methane_peak_time
         self.selected_peaks_count = 0
         
         # 存储已被选择的参考峰
@@ -684,6 +725,28 @@ class PONAResultDialog(QDialog):
         self.button_container = None
         self.button_layout = None
         self.readjust_btn = None
+        
+        # 初始化完成按钮引用，确保其不为None
+        self.complete_btn = None
+        self.verify_btn = None
+        self.reajust_btn = None
+        self.finished_btn = None
+        self.view_results_btn = None
+        self.generate_report_btn = None
+        
+        # 下拉菜单对象池
+        self.dropdown_pool = []
+        self.initialized_dropdown_template = None
+        
+        # 原始数据存储
+        self.df = None
+        
+        # 表格延迟加载相关变量
+        self.is_loading_data = False
+        self.cell_widgets_created = set()  # 记录已创建下拉菜单的单元格
+        
+        # 加载进度指示器
+        self.progress_bar = None
 
         # Initialize UI
         self.init_ui()
@@ -691,6 +754,56 @@ class PONAResultDialog(QDialog):
         # If excel path is provided, load the data
         if self.excel_path and os.path.exists(self.excel_path):
             self.display_integration_results(self.excel_path)
+            
+    # 创建可重用的下拉菜单模板
+    def create_dropdown_template(self):
+        """创建一个可复用的下拉菜单模板，只初始化一次参考峰数据"""
+        if self.initialized_dropdown_template is None:
+            dropdown = TableCellDropdown()
+            dropdown.previous_data = None
+            
+            # 只添加一次参考峰到模板
+            for peak in self.reference_peaks:
+                dropdown.addItem(peak, peak)
+                
+            self.initialized_dropdown_template = dropdown
+            
+        return self.initialized_dropdown_template
+    
+    # 从池中获取或创建下拉菜单
+    def get_dropdown_from_pool(self, row):
+        """从池中获取一个下拉菜单，如果池为空则创建新的"""
+        if self.dropdown_pool:
+            dropdown = self.dropdown_pool.pop()
+        else:
+            # 创建新的下拉菜单，复用模板里的项目
+            template = self.create_dropdown_template()
+            dropdown = TableCellDropdown(self.results_table)
+            dropdown.previous_data = None
+            
+            # 从模板复制项目而不是重新添加
+            for i in range(template.listWidget.count()):
+                item = template.listWidget.item(i)
+                text = item.text()
+                data = item.data(Qt.UserRole)
+                dropdown.addItem(text, data)
+                
+        # 更新行号
+        dropdown.row = row
+        return dropdown
+    
+    # 将不再使用的下拉菜单放回池中
+    def return_dropdown_to_pool(self, dropdown):
+        """将下拉菜单放回池中以便重用"""
+        if dropdown:
+            # 重置状态
+            dropdown.currentText = "请选择..."
+            dropdown.currentData = None
+            dropdown.input.setText("请选择...")
+            dropdown.previous_data = None
+            
+            # 放回池中
+            self.dropdown_pool.append(dropdown)
 
     def init_ui(self):
         # Create main layout
@@ -703,8 +816,22 @@ class PONAResultDialog(QDialog):
         self.results_table.setVisible(False)  # Initially hidden
         self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
+        # 添加表格滚动事件监听，用于延迟加载
+        self.results_table.verticalScrollBar().valueChanged.connect(self.on_table_scroll)
+        
+        # 添加单元格点击事件处理，用于延迟创建下拉菜单
+        self.results_table.cellClicked.connect(self.on_cell_clicked)
+
         # Apply styling to the results table
         self.setup_results_table()
+        
+        # 添加进度条，用于显示大型数据集加载进度
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setMinimum(0)
+        self.progress_bar.setMaximum(100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(False)
+        main_layout.addWidget(self.progress_bar)
 
         # Add table to layout
         main_layout.addWidget(self.results_table, 1)
@@ -930,177 +1057,844 @@ class PONAResultDialog(QDialog):
             }
         """)
 
+    def on_table_scroll(self, value):
+        """滚动表格时检查并创建可见范围内的单元格部件"""
+        if self.is_loading_data or not self.df is not None:
+            return
+            
+        # 获取表格当前可见区域的行范围
+        rect = self.results_table.viewport().rect()
+        first_row = self.results_table.rowAt(rect.top())
+        last_row = self.results_table.rowAt(rect.bottom())
+        
+        # 调整可见范围，提前加载几行
+        if first_row == -1:
+            first_row = 0
+        last_row = last_row if last_row != -1 else self.results_table.rowCount() - 1
+        
+        # 为可见行创建下拉菜单
+        self.create_visible_dropdowns(first_row, last_row)
+    
+    def on_cell_clicked(self, row, column):
+        """当单元格被点击时，确保该单元格的下拉菜单已创建"""
+        if self.is_loading_data or self.df is None:
+            return
+            
+        # 检查是否是参考峰列
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        
+        if column == ref_peak_col:
+            # 检查是否已创建下拉菜单
+            cell_key = f"{row}:{column}"
+            if cell_key not in self.cell_widgets_created:
+                self.create_dropdown_for_cell(row, column)
+    
+    def create_visible_dropdowns(self, first_row, last_row):
+        """为可见区域内的行创建下拉菜单"""
+        if self.df is None:
+            return
+            
+        # 限制一次加载的行数，避免卡顿
+        visible_range = last_row - first_row + 1
+        max_rows_per_batch = 10
+        
+        if visible_range > max_rows_per_batch:
+            # 如果可见行数过多，优先处理中间区域
+            middle = (first_row + last_row) // 2
+            half_range = max_rows_per_batch // 2
+            first_row = max(0, middle - half_range)
+            last_row = min(self.results_table.rowCount() - 1, middle + half_range)
+        
+        # 获取参考峰列索引
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        
+        # 为可见区域内的行创建下拉菜单
+        for row in range(first_row, last_row + 1):
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key not in self.cell_widgets_created:
+                self.create_dropdown_for_cell(row, ref_peak_col)
+    
+    def create_dropdown_for_cell(self, row, column):
+        """为指定单元格创建下拉菜单"""
+        # 检查边界
+        if row < 0 or row >= self.results_table.rowCount() or column < 0 or column >= self.results_table.columnCount():
+            return
+            
+        # 标记该单元格已创建下拉菜单
+        cell_key = f"{row}:{column}"
+        self.cell_widgets_created.add(cell_key)
+        
+        # 从池中获取下拉菜单
+        ref_peak_dropdown = self.get_dropdown_from_pool(row)
+        
+        # 断开可能存在的旧连接
+        try:
+            ref_peak_dropdown.itemSelected.disconnect()
+        except:
+            pass
+        
+        # 连接信号
+        ref_peak_dropdown.itemSelected.connect(
+            lambda text, data, row=row: self.update_carbon_number_from_dropdown(row, data)
+        )
+        
+        # 断开可能存在的旧连接
+        try:
+            ref_peak_dropdown.requestReloadData.disconnect()
+        except:
+            pass
+        
+        # 连接数据重载信号
+        ref_peak_dropdown.requestReloadData.connect(
+            lambda row=row: self.reload_dropdown_items(row)
+        )
+        
+        # 为该下拉菜单更新可用/禁用状态
+        for i in range(ref_peak_dropdown.listWidget.count()):
+            item = ref_peak_dropdown.listWidget.item(i)
+            peak = item.data(Qt.UserRole)
+            if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
+                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                item.setData(Qt.UserRole + 1, False)
+            else:
+                item.setFlags(item.flags() | Qt.ItemIsEnabled)
+                item.setData(Qt.UserRole + 1, True)
+        
+        # 检查是否有已保存的选择
+        if row in self.stored_dropdown_selections:
+            selection = self.stored_dropdown_selections[row]
+            ref_peak_dropdown.currentText = selection['text']
+            ref_peak_dropdown.currentData = selection['data']
+            ref_peak_dropdown.input.setText(selection['text'])
+            ref_peak_dropdown.previous_data = selection['data']
+        
+        # 创建容器并添加下拉菜单
+        cell_widget = QWidget()
+        cell_layout = QHBoxLayout(cell_widget)
+        cell_layout.setContentsMargins(2, 4, 2, 4)
+        cell_layout.addWidget(ref_peak_dropdown)
+        
+        # 设置到表格中
+        self.results_table.setCellWidget(row, column, cell_widget)
+
     def display_integration_results(self, excel_path):
         """Display integration results from the Excel file"""
         try:
-            # Read the "积分结果" sheet
-            df = pd.read_excel(excel_path, sheet_name="积分结果")
-
-            # Read the "输入信息" sheet to get methane peak time
-            input_df = pd.read_excel(excel_path, sheet_name="输入信息")
-
-            # Find methane peak time
-            methane_peak_time = None
-            for i in range(len(input_df)):
-                field_name = str(input_df.iloc[i, 1]).strip()  # B列
-                if field_name == "甲烷出峰时间:":
-                    methane_peak_time = input_df.iloc[i, 2]  # C列
-                    break
-
-            # If methane_peak_time is None or not a valid number, set to 0
-            if methane_peak_time is None or not isinstance(methane_peak_time, (int, float)):
-                methane_peak_time = 0
-
-            # Clear existing data
-            self.results_table.clear()
-            self.results_table.setRowCount(0)
-
-            # Reset selected peaks counter
-            self.selected_peaks_count = 0
-
-            # Find the retention time column index
-            retention_time_col_idx = None
-            for i, col in enumerate(df.columns):
-                if "保留时间" in str(col):
-                    retention_time_col_idx = i
-                    break
-
-            # Create a new DataFrame with the adjusted retention time column inserted after retention time
-            if retention_time_col_idx is not None:
-                # Get list of columns
-                columns = list(df.columns)
-
-                # Create a new column for adjusted retention time
-                df_with_adjusted = df.copy()
-
-                # Calculate adjusted retention time (retention time - methane peak time)
-                adjusted_values = []
-                for i, row in df.iterrows():
-                    rt_value = row[retention_time_col_idx]
-                    if isinstance(rt_value, (int, float)):
-                        adjusted_rt = round(rt_value - methane_peak_time, 3)
+            print(f"Loading data from: {excel_path}")
+            
+            # 显示进度条
+            self.progress_bar.setVisible(True)
+            self.progress_bar.setValue(0)
+            
+            # 标记开始加载数据
+            self.is_loading_data = True
+            self.cell_widgets_created.clear()
+            
+            # Initialize flag to track if we successfully loaded data
+            data_loaded = False
+            
+            # 使用QTimer分批加载数据，避免UI卡死
+            QTimer.singleShot(100, lambda: self.load_excel_data(excel_path))
+            
+        except Exception as e:
+            error_msg = f"Error loading integration results: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "加载错误", error_msg)
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+    
+    def load_excel_data(self, excel_path):
+        """分步加载Excel数据"""
+        try:
+            # 更新进度
+            self.progress_bar.setValue(10)
+            
+            # Start with Excel format (most common)
+            data_loaded = False
+            try:
+                self.df = pd.read_excel(excel_path, sheet_name=0)
+                print(f"Successfully read Excel file with {len(self.df)} rows")
+                data_loaded = True
+            except Exception as read_error:
+                print(f"Error reading Excel file: {str(read_error)}")
+            
+            # Try reading Excel without headers if standard reading failed
+            if not data_loaded:
+                try:
+                    df_no_header = pd.read_excel(excel_path, sheet_name=0, header=None)
+                    print(f"Read file without headers: {len(df_no_header)} rows, columns: {list(df_no_header.columns)}")
+                    
+                    # Check if the data looks like retention times and areas
+                    if len(df_no_header) > 0 and len(df_no_header.columns) >= 2:
+                        first_row = df_no_header.iloc[0]
+                        if isinstance(first_row[0], (int, float)) and 0 < first_row[0] < 100 and isinstance(first_row[1], (int, float)) and first_row[1] > 0:
+                            print("Detected table with no headers - first row contains data")
+                            # Rename columns
+                            df_no_header.columns = ["保留时间 [分钟]", "峰面积"] + [f"Column_{i+3}" for i in range(len(df_no_header.columns)-2)]
+                            self.df = df_no_header
+                            data_loaded = True
+                except Exception as e:
+                    print(f"Error reading without headers: {e}")
+            
+            # Try CSV format with different encodings and delimiters
+            if not data_loaded:
+                encodings = ['utf-8', 'gbk', 'gb2312', 'latin1']
+                for encoding in encodings:
+                    if data_loaded:
+                        break
+                    for delimiter in [',', '\t', ';']:
+                        try:
+                            df_csv = pd.read_csv(excel_path, delimiter=delimiter, encoding=encoding)
+                            if len(df_csv) > 0 and len(df_csv.columns) >= 2:
+                                print(f"Successfully read as CSV with delimiter '{delimiter}' and encoding '{encoding}': {len(df_csv)} rows")
+                                # Check if first column looks like retention times
+                                if df_csv.iloc[:, 0].dtype in [float, int] and df_csv.iloc[:, 0].max() < 100 and df_csv.iloc[:, 0].min() > 0:
+                                    df_csv.columns = ["保留时间 [分钟]", "峰面积"] + [f"Column_{i+3}" for i in range(len(df_csv.columns)-2)]
+                                    self.df = df_csv
+                                    data_loaded = True
+                                    break
+                        except Exception as e:
+                            print(f"Failed to read with delimiter '{delimiter}' and encoding '{encoding}': {str(e)}")
+            
+            # Try plain text parsing as last resort
+            if not data_loaded:
+                try:
+                    # Try multiple encodings
+                    text_encodings = ['utf-8', 'gbk', 'gb2312', 'latin1', 'windows-1252', 'iso-8859-1']
+                    for text_encoding in text_encodings:
+                        try:
+                            with open(excel_path, 'r', encoding=text_encoding) as f:
+                                lines = f.readlines()
+                            
+                            print(f"Read {len(lines)} lines from file as text with encoding {text_encoding}")
+                            
+                            # Look for lines with two numbers
+                            rt_values = []
+                            area_values = []
+                            
+                            for line in lines:
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                
+                                # Try to split on common delimiters
+                                parts = None
+                                for delimiter in ['\t', ',', ';', ' ']:
+                                    if delimiter in line:
+                                        parts = [p.strip() for p in line.split(delimiter) if p.strip()]
+                                        if len(parts) >= 2:
+                                            break
+                                
+                                # If we couldn't split, try to find numbers directly
+                                if not parts or len(parts) < 2:
+                                    import re
+                                    numbers = re.findall(r'\d+\.\d+|\d+', line)
+                                    if len(numbers) >= 2:
+                                        parts = numbers[:2]
+                                
+                                # Try to parse as retention time and area
+                                if parts and len(parts) >= 2:
+                                    try:
+                                        rt = float(parts[0])
+                                        area = float(parts[1])
+                                        # Check if values are in a reasonable range
+                                        if 0 < rt < 100 and area > 0:
+                                            rt_values.append(rt)
+                                            area_values.append(area)
+                                    except ValueError:
+                                        continue
+                            
+                            # If we found enough values, create a DataFrame
+                            if len(rt_values) > 0 and len(area_values) > 0:
+                                print(f"Parsed {len(rt_values)} rows directly from file text with encoding {text_encoding}")
+                                self.df = pd.DataFrame({
+                                    "保留时间 [分钟]": rt_values,
+                                    "峰面积": area_values
+                                })
+                                data_loaded = True
+                                break  # 成功读取后跳出编码循环
+                        except Exception as encoding_error:
+                            print(f"Error with encoding {text_encoding}: {str(encoding_error)}")
+                            continue  # 尝试下一种编码
+                except Exception as direct_error:
+                    print(f"Error in direct format handler: {str(direct_error)}")
+            
+            # 处理特殊格式
+            if data_loaded:
+                print(f"Columns found in Excel file: {list(self.df.columns)}")
+                print(f"First few rows of data: \n{self.df.head()}")
+                
+                # Special handling for the format in the image - alternate format with FID signal and retention time/area
+                # Check if it's the format with "信号:" column
+                signal_col = None
+                rt_col = None
+                area_col = None
+                
+                for i, col in enumerate(self.df.columns):
+                    col_str = str(col).lower()
+                    if '信号' in col_str:
+                        signal_col = i
+                    elif '保留时间' in col_str and '分钟' in col_str:
+                        rt_col = i
+                    elif '峰面积' in col_str:
+                        area_col = i
+                
+                # If we identified these columns, use them directly
+                if signal_col is not None and rt_col is not None and area_col is not None:
+                    print(f"Detected standard format with signal, retention time, and area columns")
+                    # Ensure DataFrame has good column names
+                    new_columns = list(self.df.columns)
+                    new_columns[rt_col] = "保留时间 [分钟]"
+                    new_columns[area_col] = "峰面积"
+                    self.df.columns = new_columns
+                
+                # Special handling for the format in the image
+                # This format has just two columns for retention time and peak area
+                elif len(self.df.columns) == 2:
+                    col1 = str(self.df.columns[0]).strip()
+                    col2 = str(self.df.columns[1]).strip()
+                    
+                    print(f"Found 2 columns: '{col1}' and '{col2}'")
+                    
+                    # Check if columns match the expected format
+                    if ("信号" in col1 and "FID" in col1) and ("保留时间" in col2 or "峰面积" in col2):
+                        print("Detected special 2-column format with signal/value pairs")
+                        
+                        # This appears to be a format where each row alternates between retention time and area
+                        # Create a new DataFrame with proper columns
+                        rt_values = []
+                        area_values = []
+                        
+                        for i in range(0, len(self.df), 2):
+                            if i+1 < len(self.df):  # Make sure we have both time and area
+                                try:
+                                    rt = float(self.df.iloc[i, 1])
+                                    area = float(self.df.iloc[i+1, 1])
+                                    rt_values.append(rt)
+                                    area_values.append(area)
+                                except (ValueError, TypeError) as e:
+                                    print(f"Error converting row {i}: {e}")
+                        
+                        # Create new DataFrame
+                        new_df = pd.DataFrame({
+                            "保留时间 [分钟]": rt_values,
+                            "峰面积": area_values
+                        })
+                        
+                        print(f"Created new DataFrame with {len(new_df)} rows")
+                        self.df = new_df
                     else:
-                        # If retention time is not a number, set adjusted time to empty
-                        adjusted_rt = ""
-                    adjusted_values.append(adjusted_rt)
-
-                # Insert the new column after retention time column
-                df_with_adjusted.insert(retention_time_col_idx + 1, "调整保留时间 (min)", adjusted_values)
-
-                # Use the new DataFrame instead
-                df = df_with_adjusted
-
-            # Set up columns based on DataFrame plus our additional columns (reference peak, carbon number, retention index, match result, match status)
-            num_columns = len(df.columns) + 5  # Add five columns
+                        # If the two columns don't have special headers, assume they are retention time and area
+                        print("Assuming two columns are retention time and area")
+                        new_columns = ["保留时间 [分钟]", "峰面积"]
+                        self.df.columns = new_columns
+                
+                # Find required columns
+                retention_time_col = None
+                peak_area_col = None
+                
+                for i, col in enumerate(self.df.columns):
+                    col_str = str(col).lower()
+                    print(f"Checking column {i}: '{col_str}'")
+                    if ('保留时间' in col_str or 'retention time' in col_str or 'rt' in col_str) and ('分钟' in col_str or 'min' in col_str):
+                        retention_time_col = i
+                        print(f"Found retention time column at index {i}: '{col}'")
+                    elif '峰面积' in col_str or 'area' in col_str:
+                        peak_area_col = i
+                        print(f"Found peak area column at index {i}: '{col}'")
+                
+                if retention_time_col is None:
+                    print("Retention time column not found. Trying fallback approach...")
+                    # Fallback: look for any column that might contain time data
+                    for i, col in enumerate(self.df.columns):
+                        if i > 0:  # Skip first column (usually an index)
+                            # Check if column has numeric values that look like retention times
+                            try:
+                                if self.df[col].dtype in [float, int] and self.df[col].max() < 100 and self.df[col].min() > 0:
+                                    retention_time_col = i
+                                    print(f"Using column {i} as retention time: '{col}'")
+                                    break
+                            except:
+                                continue
+                
+                if peak_area_col is None:
+                    print("Peak area column not found. Trying fallback approach...")
+                    # Fallback: look for any column with large numbers that could be areas
+                    for i, col in enumerate(self.df.columns):
+                        if i != retention_time_col:  # Skip retention time column
+                            try:
+                                if self.df[col].dtype in [float, int] and self.df[col].max() > 1000:
+                                    peak_area_col = i
+                                    print(f"Using column {i} as peak area: '{col}'")
+                                    break
+                            except:
+                                continue
+            
+            # 更新进度
+            self.progress_bar.setValue(30)
+            
+            # 检查是否成功加载了数据
+            if self.df is None or len(self.df) == 0:
+                error_msg = "无法读取文件数据。请确保文件格式正确。"
+                QMessageBox.critical(self, "文件读取错误", error_msg)
+                self.is_loading_data = False
+                self.progress_bar.setVisible(False)
+                return
+                
+            # 继续处理数据
+            QTimer.singleShot(100, self.process_dataframe)
+            
+        except Exception as e:
+            error_msg = f"Error loading Excel data: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "加载错误", error_msg)
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+    
+    def process_dataframe(self):
+        """处理DataFrame并准备表格数据"""
+        try:
+            # 更新进度
+            self.progress_bar.setValue(50)
+            
+            # 使用methane peak time进行调整
+            methane_peak_time = self.methane_peak_time if self.methane_peak_time is not None else 0
+            
+            # 查找列索引
+            columns = list(self.df.columns)
+            retention_time_col = None
+            peak_area_col = None
+            
+            for i, col in enumerate(self.df.columns):
+                col_str = str(col).lower()
+                if ('保留时间' in col_str or 'retention time' in col_str) and ('分钟' in col_str or 'min' in col_str):
+                    retention_time_col = i
+                elif '峰面积' in col_str or 'area' in col_str:
+                    peak_area_col = i
+            
+            # 如果没找到，使用默认值
+            if retention_time_col is None:
+                retention_time_col = 1  # 默认第二列
+            
+            # 创建调整后的保留时间列
+            df_with_adjusted = self.df.copy()
+            
+            # 计算调整后的保留时间
+            adjusted_values = []
+            for i, row in self.df.iterrows():
+                rt_value = row[columns[retention_time_col]]
+                if isinstance(rt_value, (int, float)):
+                    adjusted_rt = round(rt_value - methane_peak_time, 3)
+                else:
+                    adjusted_rt = ""
+                adjusted_values.append(adjusted_rt)
+            
+            # 插入新列
+            df_with_adjusted.insert(retention_time_col + 1, "调整保留时间 (min)", adjusted_values)
+            self.df = df_with_adjusted
+            
+            # 更新进度
+            self.progress_bar.setValue(70)
+            
+            # 准备表格
+            QTimer.singleShot(100, self.prepare_table)
+            
+        except Exception as e:
+            error_msg = f"Error processing data: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "数据处理错误", error_msg)
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+    
+    def prepare_table(self):
+        """准备表格结构并加载数据"""
+        try:
+            # 更新进度
+            self.progress_bar.setValue(80)
+            
+            # 计算列数
+            num_columns = len(self.df.columns) + 5  # 添加5个额外列
+            
+            # 设置表格列数
             self.results_table.setColumnCount(num_columns)
-
-            # Set up headers
+            
+            # 设置表头
             headers = []
-            for col in df.columns:
+            for col in self.df.columns:
                 headers.append(str(col))
             headers.extend(
-                ["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])  # Add our new column headers
+                ["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])
             self.results_table.setHorizontalHeaderLabels(headers)
-
-            # Populate table with data
-            for row_index, row_data in df.iterrows():
-                row_position = self.results_table.rowCount()
-                self.results_table.insertRow(row_position)
-
-                # Fill data from DataFrame
+            
+            # 创建下拉菜单模板
+            self.create_dropdown_template()
+            
+            # 清空下拉菜单池
+            self.dropdown_pool = []
+            
+            # 更新进度
+            self.progress_bar.setValue(90)
+            
+            # 分批加载数据行
+            self.results_table.setRowCount(len(self.df))
+            
+            # 使用分批加载提升性能
+            batch_size = 50  # 每批加载的行数
+            self.load_table_batch(0, min(batch_size, len(self.df)))
+            
+        except Exception as e:
+            error_msg = f"Error preparing table: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "表格准备错误", error_msg)
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+    
+    def load_table_batch(self, start_row, end_row):
+        """分批加载表格数据"""
+        try:
+            if start_row >= len(self.df):
+                # 所有批次都已加载完成
+                self.finish_loading()
+                return
+                
+            batch_size = 50
+            df_columns_count = len(self.df.columns)
+            
+            # 加载当前批次
+            for row_index in range(start_row, min(end_row, len(self.df))):
+                row_data = self.df.iloc[row_index]
+                
+                # 填充DataFrame数据
                 for col_index, value in enumerate(row_data):
-                    # Convert peak number (first column) to integer if it has decimal point
-                    if col_index == 0 and isinstance(value, (int, float)):
-                        item = QTableWidgetItem(str(int(value)))
-                    else:
-                        item = QTableWidgetItem(str(value))
-                    item.setTextAlignment(Qt.AlignCenter)  # Center align the text
-                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)  # Make read-only
-                    self.results_table.setItem(row_position, col_index, item)
-
-                # Add reference peak dropdown using CustomDropdown
-                ref_peak_dropdown = TableCellDropdown(self.results_table)
-                ref_peak_dropdown.previous_data = None  # 初始化为None
+                    item = QTableWidgetItem(str(value))
+                    item.setTextAlignment(Qt.AlignCenter)
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                    self.results_table.setItem(row_index, col_index, item)
                 
-                # Add items to the dropdown
-                for peak in self.reference_peaks:
-                    ref_peak_dropdown.addItem(peak, peak)
-
-                # Store row position for updating carbon number
-                ref_peak_dropdown.row = row_position
-
-                # Connect signal to update carbon number
-                ref_peak_dropdown.itemSelected.connect(
-                    lambda text, data, row=row_position: self.update_carbon_number_from_dropdown(row, data)
-                )
-                
-                # 连接请求重新加载数据的信号
-                ref_peak_dropdown.requestReloadData.connect(
-                    lambda row=row_position: self.reload_dropdown_items(row)
-                )
-
-                # Create a container widget for the dropdown
-                cell_widget = QWidget()
-                cell_layout = QHBoxLayout(cell_widget)
-                cell_layout.setContentsMargins(2, 4, 2, 4)  # Add some padding to prevent content clipping
-                cell_layout.addWidget(ref_peak_dropdown)
-
-                # Set the widget to the cell
-                self.results_table.setCellWidget(row_position, len(df.columns), cell_widget)
-
-                # Add carbon number cell (initially empty)
+                # 为额外列创建空单元格
                 carbon_item = QTableWidgetItem("")
                 carbon_item.setTextAlignment(Qt.AlignCenter)
-                carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
-                self.results_table.setItem(row_position, len(df.columns) + 1, carbon_item)
-
-                # Add retention index cell (initially empty)
+                carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.setItem(row_index, df_columns_count + 1, carbon_item)
+                
                 retention_index_item = QTableWidgetItem("")
                 retention_index_item.setTextAlignment(Qt.AlignCenter)
-                retention_index_item.setFlags(retention_index_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
-                self.results_table.setItem(row_position, len(df.columns) + 2, retention_index_item)
-
-                # Add match result cell (initially empty)
+                retention_index_item.setFlags(retention_index_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.setItem(row_index, df_columns_count + 2, retention_index_item)
+                
                 match_result_item = QTableWidgetItem("")
                 match_result_item.setTextAlignment(Qt.AlignCenter)
-                match_result_item.setFlags(match_result_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
-                self.results_table.setItem(row_position, len(df.columns) + 3, match_result_item)
-
-                # Add match status cell (initially empty)
+                match_result_item.setFlags(match_result_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.setItem(row_index, df_columns_count + 3, match_result_item)
+                
                 match_status_item = QTableWidgetItem("")
                 match_status_item.setTextAlignment(Qt.AlignCenter)
-                match_status_item.setFlags(match_status_item.flags() & ~Qt.ItemIsEditable)  # Make read-only
-                self.results_table.setItem(row_position, len(df.columns) + 4, match_status_item)
-
-            # Set column widths based on content
-            self.results_table.resizeColumnsToContents()
-
-            # Ensure columns have reasonable widths
-            ref_peak_col = len(df.columns)
-            carbon_col = len(df.columns) + 1
-            retention_index_col = len(df.columns) + 2
-            match_result_col = len(df.columns) + 3
-            match_status_col = len(df.columns) + 4
-
-            self.results_table.setColumnWidth(ref_peak_col, 150)  # Wider for custom dropdown
-            self.results_table.setColumnWidth(carbon_col, 60)  # Fixed width for carbon number
-            self.results_table.setColumnWidth(retention_index_col, 200)  # Increased width for retention index
-            self.results_table.setColumnWidth(match_result_col, 150)  # Fixed width for match result
-            self.results_table.setColumnWidth(match_status_col, 100)  # Fixed width for match status
-
-            # Set width for adjusted retention time column if it exists
-            if retention_time_col_idx is not None:
-                adjusted_rt_col = retention_time_col_idx + 1
-                self.results_table.setColumnWidth(adjusted_rt_col, 150)  # Increased width for adjusted retention time
-
-            # Make table visible
-            self.results_table.setVisible(True)
-
-            # Update complete button state
-            self.update_complete_button_state()
-
+                match_status_item.setFlags(match_status_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.setItem(row_index, df_columns_count + 4, match_status_item)
+            
+            # 更新进度
+            progress = int(min(95, 90 + (end_row / len(self.df)) * 5))
+            self.progress_bar.setValue(progress)
+            
+            # 安排加载下一批
+            next_start = end_row
+            next_end = min(next_start + batch_size, len(self.df))
+            QTimer.singleShot(10, lambda: self.load_table_batch(next_start, next_end))
+            
         except Exception as e:
-            print(f"Error loading integration results: {e}")
+            error_msg = f"Error loading batch rows {start_row}-{end_row}: {str(e)}"
+            print(error_msg)
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+    
+    def finish_loading(self):
+        """完成数据加载，设置列宽并显示表格"""
+        try:
+            # 设置列宽
+            df_columns_count = len(self.df.columns)
+            ref_peak_col = df_columns_count
+            carbon_col = df_columns_count + 1
+            retention_index_col = df_columns_count + 2
+            match_result_col = df_columns_count + 3
+            match_status_col = df_columns_count + 4
+            
+            self.results_table.resizeColumnsToContents()
+            
+            # 设置特定列的固定宽度
+            self.results_table.setColumnWidth(ref_peak_col, 150)
+            self.results_table.setColumnWidth(carbon_col, 60)
+            self.results_table.setColumnWidth(retention_index_col, 200)
+            self.results_table.setColumnWidth(match_result_col, 150)
+            self.results_table.setColumnWidth(match_status_col, 100)
+            
+            # 查找调整保留时间列并设置宽度
+            for i in range(df_columns_count):
+                header = self.results_table.horizontalHeaderItem(i).text()
+                if "调整保留时间" in header:
+                    self.results_table.setColumnWidth(i, 150)
+                    break
+            
+            # 完成加载
+            self.progress_bar.setValue(100)
+            
+            # 隐藏进度条，显示表格
+            QTimer.singleShot(200, lambda: self.progress_bar.setVisible(False))
+            self.results_table.setVisible(True)
+            
+            # 确保完成按钮已创建
+            if not hasattr(self, 'complete_btn') or self.complete_btn is None:
+                if hasattr(self, 'button_layout') and self.button_layout is not None:
+                    # 清除现有的按钮（如果有）
+                    while self.button_layout.count():
+                        item = self.button_layout.takeAt(0)
+                        if item.widget():
+                            item.widget().deleteLater()
+                    
+                    # 创建完成按钮
+                    self.complete_btn = QPushButton("标记完成")
+                    self.complete_btn.setFixedSize(200, 40)
+                    self.complete_btn.clicked.connect(self.mark_as_completed)
+                    self.complete_btn.setStyleSheet("""
+                        QPushButton {
+                            background-color: #4990e2;
+                            color: white;
+                            border: none;
+                            border-radius: 4px;
+                            font-size: 14px;
+                            font-weight: normal;
+                        }
+                        QPushButton:hover {
+                            background-color: #3a76d8;
+                        }
+                        QPushButton:pressed {
+                            background-color: #2a66c8;
+                        }
+                        QPushButton:disabled {
+                            background-color: #cccccc;
+                            color: #888888;
+                        }
+                    """)
+                    
+                    # 添加到布局
+                    self.button_layout.addStretch()
+                    self.button_layout.addWidget(self.complete_btn)
+                    self.button_layout.addStretch()
+            
+            # 更新按钮状态
+            self.update_complete_button_state()
+            
+            # 标记数据加载完成
+            self.is_loading_data = False
+            
+            # 加载初始可见区域的下拉菜单
+            rect = self.results_table.viewport().rect()
+            first_row = self.results_table.rowAt(rect.top())
+            last_row = self.results_table.rowAt(rect.bottom())
+            
+            if first_row == -1:
+                first_row = 0
+            last_row = last_row if last_row != -1 else min(20, self.results_table.rowCount() - 1)
+            
+            QTimer.singleShot(100, lambda: self.create_visible_dropdowns(first_row, last_row))
+            
+        except Exception as e:
+            error_msg = f"Error finishing loading: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            self.is_loading_data = False
+            self.progress_bar.setVisible(False)
+
+    def restore_dropdowns(self):
+        """恢复下拉菜单以进行调整"""
+        # 设置loading标记，防止重复操作
+        self.is_loading_data = True
+        
+        # 显示加载覆盖层
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在重置数据...")
+        self.loading_overlay.setVisible(True)
+        
+        # 启动加载动画
+        self.spinner_movie.start()
+        
+        # 清空下拉菜单池
+        self.dropdown_pool = []
+        
+        # 重置已创建标记
+        self.cell_widgets_created.clear()
+        
+        # 重置已选择的参考峰记录
+        self.selected_reference_peaks = {}
+        
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+        match_result_col = df_columns_count + 3
+        match_status_col = df_columns_count + 4
+        
+        # 收集选中的参考峰
+        for row in range(self.results_table.rowCount()):
+            if row in self.stored_dropdown_selections:
+                selection = self.stored_dropdown_selections[row]
+                if selection['data'] is not None:
+                    self.selected_reference_peaks[selection['data']] = row
+        
+        # 使用延时加载处理行，避免UI卡死
+        # 将恢复过程分为多个步骤
+        self.restore_batch_index = 0
+        self.restore_total_rows = self.results_table.rowCount()
+        self.restore_batch_size = 20  # 每批处理的行数
+        
+        # 启动批处理
+        QTimer.singleShot(100, self.process_restore_batch)
+    
+    def process_restore_batch(self):
+        """分批处理下拉菜单恢复"""
+        if not hasattr(self, 'restore_batch_index') or self.restore_batch_index >= self.restore_total_rows:
+            # 所有批次处理完成
+            self.complete_restore_process()
+            return
+        
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+        match_result_col = df_columns_count + 3
+        match_status_col = df_columns_count + 4
+        
+        # 计算当前批次的范围
+        batch_start = self.restore_batch_index
+        batch_end = min(batch_start + self.restore_batch_size, self.restore_total_rows)
+        
+        # 处理当前批次的行
+        for row in range(batch_start, batch_end):
+            # 移除现有单元格内容
+            self.results_table.takeItem(row, ref_peak_col)
+            
+            # 创建下拉菜单
+            self.create_dropdown_for_cell(row, ref_peak_col)
+            
+            # 检查是否是参考峰行
+            is_reference_peak = row in self.stored_dropdown_selections and self.stored_dropdown_selections[row]['data'] is not None
+            
+            # 处理碳数列：只有参考峰行保留原始碳数，其他行全部清空
+            carbon_item = self.results_table.item(row, carbon_col)
+            if carbon_item:
+                if not is_reference_peak:
+                    carbon_item.setText("")
+            
+            # 清除保留指数列
+            retention_index_item = self.results_table.item(row, retention_index_col)
+            if retention_index_item:
+                retention_index_item.setText("")
+            
+            # 清除匹配结果列
+            if self.results_table.cellWidget(row, match_result_col):
+                self.results_table.removeCellWidget(row, match_result_col)
+                
+            empty_result = QTableWidgetItem("")
+            empty_result.setTextAlignment(Qt.AlignCenter)
+            self.results_table.setItem(row, match_result_col, empty_result)
+            
+            # 清除匹配状态列
+            match_status_item = self.results_table.item(row, match_status_col)
+            if match_status_item:
+                match_status_item.setText("")
+                match_status_item.setBackground(QColor(0, 0, 0, 0))  # 透明背景
+        
+        # 更新进度信息
+        progress_percent = int((batch_end / self.restore_total_rows) * 100)
+        self.loading_label.setText(f"正在重置数据... {progress_percent}%")
+        
+        # 更新批次索引
+        self.restore_batch_index = batch_end
+        
+        # 处理下一批
+        QTimer.singleShot(10, self.process_restore_batch)
+    
+    def complete_restore_process(self):
+        """完成恢复处理过程"""
+        # 清除现有按钮，重新创建完成按钮
+        if hasattr(self, 'button_layout') and self.button_layout is not None:
+            # 清除现有按钮
+            while self.button_layout.count():
+                item = self.button_layout.takeAt(0)
+                if item.widget():
+                    widget = item.widget()
+                    widget.setParent(None)
+                    widget.deleteLater()
+            
+            # 重置按钮引用
+            self.verify_btn = None
+            self.readjust_btn = None
+            self.reajust_btn = None
+            self.finished_btn = None
+            self.view_results_btn = None
+            self.generate_report_btn = None
+            
+            # 创建新的完成按钮
+            self.complete_btn = QPushButton("标记完成")
+            self.complete_btn.setFixedSize(200, 40)
+            self.complete_btn.clicked.connect(self.mark_as_completed)
+            self.complete_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #4990e2;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    font-size: 14px;
+                    font-weight: normal;
+                }
+                QPushButton:hover {
+                    background-color: #3a76d8;
+                }
+                QPushButton:pressed {
+                    background-color: #2a66c8;
+                }
+                QPushButton:disabled {
+                    background-color: #cccccc;
+                    color: #888888;
+                }
+            """)
+            
+            # 添加到布局
+            self.button_layout.addStretch()
+            self.button_layout.addWidget(self.complete_btn)
+            self.button_layout.addStretch()
+        
+        # 更新按钮状态
+        self.count_filled_reference_peaks()
+        self.update_complete_button_state()
+        
+        # 停止加载动画
+        self.spinner_movie.stop()
+        
+        # 隐藏加载覆盖层
+        self.loading_overlay.setVisible(False)
+        
+        # 清除 loading 标记
+        self.is_loading_data = False
+        
+        # 清除批处理相关属性
+        if hasattr(self, 'restore_batch_index'):
+            delattr(self, 'restore_batch_index')
+        if hasattr(self, 'restore_total_rows'):
+            delattr(self, 'restore_total_rows')
+        if hasattr(self, 'restore_batch_size'):
+            delattr(self, 'restore_batch_size')
 
     def update_carbon_number_from_dropdown(self, row, peak_data):
         """Update the carbon number based on selected reference peak from CustomDropdown"""
@@ -1186,6 +1980,47 @@ class PONAResultDialog(QDialog):
 
     def update_complete_button_state(self):
         """Update the state of the complete button based on selected peaks count"""
+        # 检查按钮是否存在
+        if not hasattr(self, 'complete_btn') or self.complete_btn is None:
+            # 按钮还未创建，初始化一个新的
+            if hasattr(self, 'button_layout') and self.button_layout is not None:
+                # 清空现有布局
+                while self.button_layout.count():
+                    item = self.button_layout.takeAt(0)
+                    if item.widget():
+                        item.widget().deleteLater()
+                
+                # 创建新的完成按钮
+                self.complete_btn = QPushButton("标记完成")
+                self.complete_btn.setFixedSize(200, 40)
+                self.complete_btn.clicked.connect(self.mark_as_completed)
+                self.complete_btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: #4990e2;
+                        color: white;
+                        border: none;
+                        border-radius: 4px;
+                        font-size: 14px;
+                        font-weight: normal;
+                    }
+                    QPushButton:hover {
+                        background-color: #3a76d8;
+                    }
+                    QPushButton:pressed {
+                        background-color: #2a66c8;
+                    }
+                    QPushButton:disabled {
+                        background-color: #cccccc;
+                        color: #888888;
+                    }
+                """)
+                
+                # 添加到布局
+                self.button_layout.addStretch()
+                self.button_layout.addWidget(self.complete_btn)
+                self.button_layout.addStretch()
+            return
+
         # Enable the complete button only if at least 2 reference peaks have been selected
         if self.selected_peaks_count >= 2 and self.results_table.isVisible():
             self.complete_btn.setEnabled(True)
@@ -1200,6 +2035,13 @@ class PONAResultDialog(QDialog):
         df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
         carbon_col = df_columns_count + 1
         ref_peak_col = df_columns_count
+
+        # First, ensure all dropdowns are created for all rows
+        # This is necessary because we use lazy loading for dropdowns
+        for row in range(self.results_table.rowCount()):
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key not in self.cell_widgets_created:
+                self.create_dropdown_for_cell(row, ref_peak_col)
 
         # Store dropdown selections and replace with static text
         self.stored_dropdown_selections = {}
@@ -1230,6 +2072,24 @@ class PONAResultDialog(QDialog):
                     text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
                     self.results_table.removeCellWidget(row, ref_peak_col)
                     self.results_table.setItem(row, ref_peak_col, text_item)
+            else:
+                # If there's no cell widget but we already have a QTableWidgetItem,
+                # make sure it's non-editable
+                item = self.results_table.item(row, ref_peak_col)
+                if item:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                else:
+                    # Create an empty non-editable item if nothing exists
+                    text_item = QTableWidgetItem("")
+                    text_item.setTextAlignment(Qt.AlignCenter)
+                    text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
+                    self.results_table.setItem(row, ref_peak_col, text_item)
+                    
+                # Store empty selection for this row
+                self.stored_dropdown_selections[row] = {
+                    'text': "请选择...",
+                    'data': None
+                }
 
         # Collect all rows that have reference peaks and their carbon numbers
         for row in range(self.results_table.rowCount()):
@@ -1278,6 +2138,29 @@ class PONAResultDialog(QDialog):
             if carbon_cell:
                 carbon_cell.setText(last_carbon)
                 # DO NOT update retention index here
+
+        # Final check to ensure all cells in reference peak column are non-editable
+        for row in range(self.results_table.rowCount()):
+            item = self.results_table.item(row, ref_peak_col)
+            if item:
+                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            
+            # Also make sure no dropdowns remain
+            if self.results_table.cellWidget(row, ref_peak_col):
+                # Get text from the dropdown if possible
+                cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+                display_text = ""
+                for child in cell_widget.children():
+                    if isinstance(child, TableCellDropdown):
+                        display_text = "" if child.currentText == "请选择..." else child.currentText
+                        break
+                
+                # Replace with static text
+                text_item = QTableWidgetItem(display_text)
+                text_item.setTextAlignment(Qt.AlignCenter)
+                text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.removeCellWidget(row, ref_peak_col)
+                self.results_table.setItem(row, ref_peak_col, text_item)
 
         # Show verification message
         QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
@@ -1345,159 +2228,13 @@ class PONAResultDialog(QDialog):
         self.button_layout.addWidget(self.verify_btn)
         self.button_layout.addStretch()
 
-    def restore_dropdowns(self):
-        """Restore dropdowns with their previous selections"""
-        # 清空已选择的参考峰记录
-        self.selected_reference_peaks = {}
-        
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
-        
-        # First pass: collect all selected reference peaks
-        for row in range(self.results_table.rowCount()):
-            if row in self.stored_dropdown_selections:
-                selection = self.stored_dropdown_selections[row]
-                if selection['data'] is not None:
-                    # Record this peak as selected by this row
-                    self.selected_reference_peaks[selection['data']] = row
-        
-        # Restore dropdowns for each row
-        for row in range(self.results_table.rowCount()):
-            # Remove the static text item if it exists
-            self.results_table.takeItem(row, ref_peak_col)
-            
-            # Create a new dropdown
-            ref_peak_dropdown = TableCellDropdown(self.results_table)
-            
-            # Add items to the dropdown
-            for peak in self.reference_peaks:
-                ref_peak_dropdown.addItem(peak, peak)
-                
-                # Disable items that are already selected by other rows
-                if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
-                    # Find and disable the item
-                    for i in range(ref_peak_dropdown.listWidget.count()):
-                        item = ref_peak_dropdown.listWidget.item(i)
-                        if item.data(Qt.UserRole) == peak:
-                            item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
-                            break
-            
-            # Store row position for updating carbon number
-            ref_peak_dropdown.row = row
-            
-            # Connect signal to update carbon number
-            ref_peak_dropdown.itemSelected.connect(
-                lambda text, data, row=row: self.update_carbon_number_from_dropdown(row, data)
-            )
-            
-            # Connect signal to reload dropdown items
-            ref_peak_dropdown.requestReloadData.connect(
-                lambda row=row: self.reload_dropdown_items(row)
-            )
-            
-            # Check if a selection exists for this row
-            has_selection = False
-            if row in self.stored_dropdown_selections:
-                selection = self.stored_dropdown_selections[row]
-                for i in range(ref_peak_dropdown.listWidget.count()):
-                    item = ref_peak_dropdown.listWidget.item(i)
-                    if item.data(Qt.UserRole) == selection['data']:
-                        ref_peak_dropdown.currentText = selection['text']
-                        ref_peak_dropdown.currentData = selection['data']
-                        ref_peak_dropdown.input.setText(selection['text'])
-                        ref_peak_dropdown.previous_data = selection['data']  # Set previous_data to track changes
-                        has_selection = selection['data'] is not None
-                        break
-            
-            # Create a container widget for the dropdown
-            cell_widget = QWidget()
-            cell_layout = QHBoxLayout(cell_widget)
-            cell_layout.setContentsMargins(2, 4, 2, 4)  # Add some padding to prevent content clipping
-            cell_layout.addWidget(ref_peak_dropdown)
-            
-            # Set the widget to the cell
-            self.results_table.setCellWidget(row, ref_peak_col, cell_widget)
-            
-            # Clear carbon number column only if no reference peak is selected
-            if not has_selection:
-                carbon_item = self.results_table.item(row, carbon_col)
-                if carbon_item:
-                    carbon_item.setText("")
-            
-            # Always clear retention index column - will be calculated on "核对完成"
-            retention_index_item = self.results_table.item(row, retention_index_col)
-            if retention_index_item:
-                retention_index_item.setText("")
-            
-            # Clear match result column (as requested by the user)
-            if self.results_table.cellWidget(row, match_result_col):
-                self.results_table.removeCellWidget(row, match_result_col)
-                
-            empty_result = QTableWidgetItem("")
-            empty_result.setTextAlignment(Qt.AlignCenter)
-            self.results_table.setItem(row, match_result_col, empty_result)
-            
-            # Clear match status column (as requested by the user)
-            match_status_item = self.results_table.item(row, match_status_col)
-            if match_status_item:
-                match_status_item.setText("")
-                match_status_item.setBackground(QColor(0, 0, 0, 0))  # Transparent background
-        
-        # Clear existing buttons without accessing them directly after deleteLater
-        while self.button_layout.count():
-            item = self.button_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        
-        # Clear references to avoid accessing deleted objects
-        self.verify_btn = None
-        self.readjust_btn = None
-        self.reajust_btn = None
-        self.finished_btn = None
-        self.view_results_btn = None
-        
-        # Recreate original button
-        self.complete_btn = QPushButton("标记完成")
-        self.complete_btn.setFixedSize(200, 40)
-        self.complete_btn.clicked.connect(self.mark_as_completed)
-        self.complete_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #4990e2;
-                color: white;
-                border: none;
-                border-radius: 4px;
-                font-size: 14px;
-                font-weight: normal;
-            }
-            QPushButton:hover {
-                background-color: #3a76d8;
-            }
-            QPushButton:pressed {
-                background-color: #2a66c8;
-            }
-            QPushButton:disabled {
-                background-color: #cccccc;
-                color: #888888;
-            }
-        """)
-        
-        self.button_layout.addStretch()
-        self.button_layout.addWidget(self.complete_btn)
-        self.button_layout.addStretch()
-        
-        # Enable the button if at least 2 peaks are selected
-        self.count_filled_reference_peaks()
-        self.update_complete_button_state()
-
     def verification_completed(self):
         """Handle the verification completion"""
         # Show loading overlay
         self.loading_overlay.setGeometry(self.rect())
         self.loading_overlay.raise_()
+        # Set appropriate message for calculation
+        self.loading_label.setText("数据计算中...")
         self.loading_overlay.setVisible(True)
 
         # Start spinner animation

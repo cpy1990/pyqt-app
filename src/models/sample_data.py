@@ -120,16 +120,12 @@ class SampleData(QObject):
             if file_size > max_size:
                 return False, f"文件大小超过10MB限制 (当前大小: {file_size / (1024 * 1024):.2f}MB)"
 
-            # 2&3. 检查sheet数量和每个sheet的行数
+            # 2. 检查sheet数量和每个sheet的行数
             xl = pd.ExcelFile(file_path)
             sheet_names = xl.sheet_names
             
-            if len(sheet_names) != 2:
-                return False, f"Excel文件必须包含2个sheet (当前数量: {len(sheet_names)})"
-            
-            # 检查必需的sheet是否存在
-            if "输入信息" not in sheet_names or "积分结果" not in sheet_names:
-                return False, "Excel文件必须包含'输入信息'和'积分结果'两个sheet"
+            if len(sheet_names) < 1:
+                return False, "Excel文件必须至少包含一个sheet"
             
             # 检查每个sheet的行数
             for sheet in sheet_names:
@@ -137,58 +133,42 @@ class SampleData(QObject):
                 if len(df) > 5000:
                     return False, f"Sheet '{sheet}' 行数超过5000行限制 (当前行数: {len(df)})"
 
-            # 4. 检查"积分结果"sheet的列数和峰序号
-            result_df = pd.read_excel(file_path, sheet_name="积分结果")
-            if len(result_df.columns) != 3:
-                return False, f"'积分结果' sheet必须是3列 (当前列数: {len(result_df.columns)})"
-
-            # 检查峰序号列是否存在
-            peak_number_col = None
-            for col in result_df.columns:
-                if '峰序号' in str(col):
-                    peak_number_col = col
+            # 3. 检查文件结构 - 读取第一个sheet
+            df = pd.read_excel(file_path, sheet_name=0)
+            
+            # 检查是否包含必要的列
+            required_columns = ['保留时间 [分钟]', '峰面积']
+            found_columns = []
+            
+            for col in df.columns:
+                col_str = str(col)
+                if '保留时间' in col_str and '分钟' in col_str:
+                    found_columns.append('保留时间 [分钟]')
+                elif '峰面积' in col_str:
+                    found_columns.append('峰面积')
+            
+            missing_columns = [col for col in required_columns if col not in found_columns]
+            if missing_columns:
+                return False, f"文件缺少必要的列: {', '.join(missing_columns)}"
+            
+            # 检查保留时间列的数据类型
+            retention_time_col = None
+            for col in df.columns:
+                if '保留时间' in str(col) and '分钟' in str(col):
+                    retention_time_col = col
                     break
             
-            if peak_number_col is None:
-                return False, "'积分结果' sheet中未找到'峰序号'列"
-
-            # 检查峰序号的连续性
-            peak_numbers = result_df[peak_number_col].dropna()  # 去除空值
-            if len(peak_numbers) == 0:
-                return False, "'峰序号'列不能为空"
-
-            # 转换为整数并检查连续性
-            try:
-                peak_numbers = peak_numbers.astype(int)
-                expected_numbers = list(range(1, len(peak_numbers) + 1))
-                actual_numbers = list(peak_numbers)
-
-                if actual_numbers != expected_numbers:
-                    # 找出第一个不匹配的位置
-                    for i, (expected, actual) in enumerate(zip(expected_numbers, actual_numbers), 1):
-                        if expected != actual:
-                            return False, f"峰序号在第 {i} 行不连续 (期望值: {expected}, 实际值: {actual})"
-                    # 如果长度不同，说明在末尾有问题
-                    if len(actual_numbers) != len(expected_numbers):
-                        return False, f"峰序号不完整，应该有 {len(expected_numbers)} 个峰，实际有 {len(actual_numbers)} 个峰"
-            except ValueError as e:
-                # 如果转换失败，说明有非数字值
-                invalid_rows = result_df[~result_df[peak_number_col].astype(str).str.match(r'^\d+$')].index + 1
-                if len(invalid_rows) > 0:
-                    return False, f"峰序号在第 {list(invalid_rows)} 行包含非数字值"
-
-            # 5. 检查"甲烷出峰时间"是否为空
-            input_df = pd.read_excel(file_path, sheet_name="输入信息")
-            methane_time = None
-            for i in range(len(input_df)):
-                field_name = str(input_df.iloc[i, 1]).strip()  # B列
-                if field_name == "甲烷出峰时间:":
-                    methane_time = input_df.iloc[i, 2]  # C列
-                    break
+            if retention_time_col is not None:
+                # 检查保留时间列的值是否为数值
+                try:
+                    # 尝试将保留时间列转换为浮点数
+                    retention_times = pd.to_numeric(df[retention_time_col], errors='coerce')
+                    if retention_times.isna().any():
+                        non_numeric_rows = df[retention_times.isna()].index + 1
+                        return False, f"保留时间列在第 {list(non_numeric_rows)} 行包含非数值"
+                except Exception as e:
+                    return False, f"验证保留时间列时出错: {str(e)}"
             
-            if methane_time is None or pd.isna(methane_time) or str(methane_time).strip() == "":
-                return False, "请输入本次实验的甲烷出峰时间，用于计算调整保留时间。"
-
             return True, ""
 
         except Exception as e:
