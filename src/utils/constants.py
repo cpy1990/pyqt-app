@@ -54,7 +54,7 @@ DEFAULT_CONFIG = {
     },
     "display": {
         "font_family": "Arial",
-        "font_size": 11,
+        "font_size": 12,
         "show_toolbar": True,
         "show_statusbar": True
     },

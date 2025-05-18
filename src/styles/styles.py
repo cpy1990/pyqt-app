@@ -11,7 +11,7 @@ class Styles:
             color: white;
             border: none;
             outline: none;
-            font-size: 14px;
+            font-size: 16px;
         }
         
         QListWidget::item {
@@ -162,7 +162,7 @@ class Styles:
     
     PLACEHOLDER_TEXT_STYLE = """
         color: #757575;
-        font-size: 16px;
+        font-size: 18px;
     """
     
     # Card styling
@@ -174,5 +174,5 @@ class Styles:
     """
     
     # Title and text styles
-    TITLE_STYLE = "color: #354052; font-size: 22px; font-weight: bold;"
-    SUBTITLE_STYLE = "color: #7F8FA4; font-size: 14px;" 
+    TITLE_STYLE = "color: #354052; font-size: 24px; font-weight: bold;"
+    SUBTITLE_STYLE = "color: #7F8FA4; font-size: 16px;" 

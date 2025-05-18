@@ -6,6 +6,7 @@ It initializes the main UI components and starts the application.
 """
 import sys
 from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import Qt
 
 from src.views.main_window import MainWindow
 from src.utils.constants import APP_NAME, APP_VERSION
@@ -117,6 +118,10 @@ def setup_application_style():
 
 def main():
     """Entry point for the application."""
+    # 启用高DPI缩放，解决Windows分辨率下字体过小问题
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
