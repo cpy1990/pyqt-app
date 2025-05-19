@@ -2055,6 +2055,24 @@ class PONAResultDialog(QDialog):
 
     def mark_as_completed(self):
         """Mark the current analysis as completed and calculate carbon numbers"""
+        # Show loading overlay
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        # Set appropriate message for calculation
+        self.loading_label.setText("碳数计算中...")
+        self.loading_overlay.setVisible(True)
+
+        # Start spinner animation
+        self.spinner_movie.start()
+
+        # Disable button during calculation
+        self.complete_btn.setEnabled(False)
+        
+        # Start timer to delay calculation to ensure UI updates
+        QTimer.singleShot(500, self.perform_mark_completed)
+        
+    def perform_mark_completed(self):
+        """Perform the actual mark as completed calculations after showing loading overlay"""
         # Find all rows with reference peaks selected
         peak_rows = []
         carbon_values = []
@@ -2126,6 +2144,9 @@ class PONAResultDialog(QDialog):
 
         # If no reference peaks, can't calculate
         if not peak_rows:
+            # Hide loading overlay
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
             return
 
         # Apply carbon number calculation logic
@@ -2187,6 +2208,10 @@ class PONAResultDialog(QDialog):
                 text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
                 self.results_table.removeCellWidget(row, ref_peak_col)
                 self.results_table.setItem(row, ref_peak_col, text_item)
+
+        # Hide loading overlay
+        self.spinner_movie.stop()
+        self.loading_overlay.setVisible(False)
 
         # Show verification message
         QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
