@@ -3,7 +3,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
                              QDialog, QInputDialog, QProgressBar)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
-from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap
+from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
 from src.models.sample_data import SampleData
 from src.utils.data_manager import DataManager
@@ -988,22 +988,20 @@ class PONAResultDialog(QDialog):
         self.results_table.setStyleSheet("""
             QTableWidget {
                 border: none;
-                background-color: #f5f7fa;
+                /* background-color: #f5f7fa; */
                 selection-background-color: #f5f7fa;
                 gridline-color: transparent;
                 color: #333;
                 font-size: 13px;
-            }
-            QTableWidget::item {
-                padding: 8px 10px;
-                border-bottom: 1px solid #eeeeee;
-                height: 36px;  /* Ensure minimum height */
             }
             QTableWidget::item:selected {
                 background-color: #edf5ff;
                 color: #333;
             }
         """)
+        
+        # 禁用表格样式自动应用，允许单元格背景色显示
+        self.results_table.setAlternatingRowColors(False)
 
         # Setup scrollbars
         self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
@@ -1234,7 +1232,7 @@ class PONAResultDialog(QDialog):
                         if isinstance(first_row[0], (int, float)) and 0 < first_row[0] < 100 and isinstance(first_row[1], (int, float)) and first_row[1] > 0:
                             print("Detected table with no headers - first row contains data")
                             # Rename columns
-                            df_no_header.columns = ["保留时间 [分钟]", "峰面积"] + [f"Column_{i+3}" for i in range(len(df_no_header.columns)-2)]
+                            df_no_header.columns = ["保留时间 (min)", "峰面积 (signal*min)"] + [f"Column_{i+3}" for i in range(len(df_no_header.columns)-2)]
                             self.df = df_no_header
                             data_loaded = True
                 except Exception as e:
@@ -1253,7 +1251,7 @@ class PONAResultDialog(QDialog):
                                 print(f"Successfully read as CSV with delimiter '{delimiter}' and encoding '{encoding}': {len(df_csv)} rows")
                                 # Check if first column looks like retention times
                                 if df_csv.iloc[:, 0].dtype in [float, int] and df_csv.iloc[:, 0].max() < 100 and df_csv.iloc[:, 0].min() > 0:
-                                    df_csv.columns = ["保留时间 [分钟]", "峰面积"] + [f"Column_{i+3}" for i in range(len(df_csv.columns)-2)]
+                                    df_csv.columns = ["保留时间 (min)", "峰面积 (signal*min)"] + [f"Column_{i+3}" for i in range(len(df_csv.columns)-2)]
                                     self.df = df_csv
                                     data_loaded = True
                                     break
@@ -1312,8 +1310,8 @@ class PONAResultDialog(QDialog):
                             if len(rt_values) > 0 and len(area_values) > 0:
                                 print(f"Parsed {len(rt_values)} rows directly from file text with encoding {text_encoding}")
                                 self.df = pd.DataFrame({
-                                    "保留时间 [分钟]": rt_values,
-                                    "峰面积": area_values
+                                    "保留时间 (min)": rt_values,
+                                    "峰面积 (signal*min)": area_values
                                 })
                                 data_loaded = True
                                 break  # 成功读取后跳出编码循环
@@ -1348,8 +1346,8 @@ class PONAResultDialog(QDialog):
                     print(f"Detected standard format with signal, retention time, and area columns")
                     # Ensure DataFrame has good column names
                     new_columns = list(self.df.columns)
-                    new_columns[rt_col] = "保留时间 [分钟]"
-                    new_columns[area_col] = "峰面积"
+                    new_columns[rt_col] = "保留时间 (min)"
+                    new_columns[area_col] = "峰面积 (signal*min)"
                     self.df.columns = new_columns
                 
                 # Special handling for the format in the image
@@ -1381,8 +1379,8 @@ class PONAResultDialog(QDialog):
                         
                         # Create new DataFrame
                         new_df = pd.DataFrame({
-                            "保留时间 [分钟]": rt_values,
-                            "峰面积": area_values
+                            "保留时间 (min)": rt_values,
+                            "峰面积 (signal*min)": area_values
                         })
                         
                         print(f"Created new DataFrame with {len(new_df)} rows")
@@ -1390,7 +1388,7 @@ class PONAResultDialog(QDialog):
                     else:
                         # If the two columns don't have special headers, assume they are retention time and area
                         print("Assuming two columns are retention time and area")
-                        new_columns = ["保留时间 [分钟]", "峰面积"]
+                        new_columns = ["保留时间 (min)", "峰面积 (signal*min)"]
                         self.df.columns = new_columns
                 
                 # Find required columns
@@ -1490,7 +1488,10 @@ class PONAResultDialog(QDialog):
             for i, row in self.df.iterrows():
                 rt_value = row[columns[retention_time_col]]
                 if isinstance(rt_value, (int, float)):
+                    # 计算调整后的值并保留三位小数，确保显示时保留尾随零
                     adjusted_rt = round(rt_value - methane_peak_time, 3)
+                    # 在这里不需要格式化为字符串，因为DataFrame会保留数值类型
+                    # 在显示时会通过load_table_batch方法格式化为带有尾随零的三位小数
                 else:
                     adjusted_rt = ""
                 adjusted_values.append(adjusted_rt)
@@ -1531,8 +1532,13 @@ class PONAResultDialog(QDialog):
             for col in self.df.columns:
                 headers.append(str(col))
             headers.extend(
-                ["参考峰", "碳数", "保留指数 (Retention Index)", "匹配结果", "匹配状态"])
+                ["参考峰 (正烷烃)", "碳数", "保留指数 (RI)", "匹配结果", "匹配状态"])
             self.results_table.setHorizontalHeaderLabels(headers)
+            
+            # 为匹配状态列设置特殊样式
+            match_status_col = num_columns - 1  # 最后一列是匹配状态列
+            self.results_table.horizontalHeaderItem(match_status_col).setBackground(QBrush(QColor("#f0f0f0")))
+            self.results_table.horizontalHeaderItem(match_status_col).setFont(QFont("Arial", 10, QFont.Bold))
             
             # 创建下拉菜单模板
             self.create_dropdown_template()
@@ -1570,13 +1576,33 @@ class PONAResultDialog(QDialog):
             batch_size = 50
             df_columns_count = len(self.df.columns)
             
+            # 查找保留时间列索引和峰面积列索引
+            retention_time_cols = []
+            area_col = None
+            for i, col in enumerate(self.df.columns):
+                col_str = str(col).lower()
+                if ('保留时间' in col_str or 'retention time' in col_str) and ('分钟' in col_str or 'min' in col_str):
+                    retention_time_cols.append(i)
+                elif '调整保留时间' in str(col):
+                    retention_time_cols.append(i)
+                elif '峰面积' in str(col) or '面积' in col_str or 'area' in col_str:
+                    area_col = i
+            
             # 加载当前批次
             for row_index in range(start_row, min(end_row, len(self.df))):
                 row_data = self.df.iloc[row_index]
                 
                 # 填充DataFrame数据
                 for col_index, value in enumerate(row_data):
-                    item = QTableWidgetItem(str(value))
+                    # 特殊处理保留时间列，确保显示三位小数且保留尾随的零
+                    if col_index in retention_time_cols and isinstance(value, (int, float)):
+                        item = QTableWidgetItem(f"{value:.3f}")
+                    # 特殊处理峰面积列，确保显示四位小数且保留尾随的零
+                    elif col_index == area_col and isinstance(value, (int, float)):
+                        item = QTableWidgetItem(f"{value:.4f}")
+                    else:
+                        item = QTableWidgetItem(str(value))
+                    
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                     self.results_table.setItem(row_index, col_index, item)
@@ -1813,7 +1839,7 @@ class PONAResultDialog(QDialog):
             match_status_item = self.results_table.item(row, match_status_col)
             if match_status_item:
                 match_status_item.setText("")
-                match_status_item.setBackground(QColor(0, 0, 0, 0))  # 透明背景
+                match_status_item.setBackground(QBrush(QColor(0, 0, 0, 0)))  # 透明背景
         
         # 更新进度信息
         progress_percent = int((batch_end / self.restore_total_rows) * 100)
@@ -2423,7 +2449,7 @@ class PONAResultDialog(QDialog):
             match_status_cell = self.results_table.item(row, match_status_col)
             if match_status_cell:
                 match_status_cell.setText("")
-                match_status_cell.setBackground(QColor(0, 0, 0, 0))  # 透明背景
+                match_status_cell.setBackground(QBrush(QColor(0, 0, 0, 0)))  # 透明背景
             
             # 重新计算保留指数
             if is_reference_peak:
@@ -2435,7 +2461,7 @@ class PONAResultDialog(QDialog):
                     try:
                         carbon_number = int(carbon_cell.text())
                         retention_index = carbon_number * 100
-                        retention_index_cell.setText(f"{retention_index:.4f}")
+                        retention_index_cell.setText(f"{retention_index:.3f}")
                     except (ValueError, TypeError):
                         retention_index_cell.setText("")
             else:
@@ -2454,7 +2480,7 @@ class PONAResultDialog(QDialog):
                     self.results_table.setItem(row, match_status_col, match_status_cell)
                 else:
                     match_status_cell.setText("参考峰")
-                match_status_cell.setBackground(QColor("#d4edda"))  # Light green background
+                match_status_cell.setBackground(QBrush(QColor("#a7e9af")))  # 浅绿色背景
 
                 # 设置匹配结果为参考峰的值，且不可修改
                 text_item = QTableWidgetItem(ref_peak_item.text())
@@ -2846,8 +2872,8 @@ class PONAResultDialog(QDialog):
                     retention_index = n * 100
                     print(f"Fallback to basic index: {retention_index}")
 
-            # Format to 4 decimal places and set the value
-            retention_index_cell.setText(f"{retention_index:.4f}")
+            # Format to 3 decimal places and set the value, ensuring trailing zeros are preserved
+            retention_index_cell.setText(f"{retention_index:.3f}")
 
         except (ValueError, TypeError, ZeroDivisionError) as e:
             # In case of any error, clear the retention index
@@ -2926,7 +2952,8 @@ class PONAResultDialog(QDialog):
             # If we don't have enough reference points, use simple calculation
             if len(reference_data) < 2:
                 retention_index = 100 * carbon_number
-                retention_index_cell.setText(f"{retention_index:.4f}")
+                # Ensure trailing zeros are preserved by using the .3f format
+                retention_index_cell.setText(f"{retention_index:.3f}")
                 return
 
             # Find the bracketing reference points
@@ -2968,8 +2995,8 @@ class PONAResultDialog(QDialog):
 
                 retention_index = 100 * (n + (t_x - t_n) / (t_n_plus_1 - t_n))
 
-            # Format to 4 decimal places and set the value
-            retention_index_cell.setText(f"{retention_index:.4f}")
+            # Format to 3 decimal places and set the value, ensuring trailing zeros are preserved
+            retention_index_cell.setText(f"{retention_index:.3f}")
 
         except (ValueError, TypeError, ZeroDivisionError) as e:
             # In case of any error, clear the retention index
@@ -3153,7 +3180,7 @@ class PONAResultDialog(QDialog):
             # Set initial match status
             if not matches:
                 match_status_cell.setText("需调整")
-                match_status_cell.setBackground(QColor("#d1ecf1"))  # Light blue
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
             else:
                 # Select best match as initial value
                 matches.sort(key=lambda x: x[1])  # Sort by difference
@@ -3172,17 +3199,17 @@ class PONAResultDialog(QDialog):
                 # Set match status
                 if len(matches) == 1:
                     match_status_cell.setText("匹配成功")
-                    match_status_cell.setBackground(QColor("#d4edda"))  # Light green
+                    match_status_cell.setBackground(QBrush(QColor("#2ecc71")))  # 深绿色背景
                 else:
                     min_difference = matches[0][1]
                     closest_matches = [m for m in matches if abs(m[1] - min_difference) < 0.001]
                     
                     if len(closest_matches) == 1:
                         match_status_cell.setText("匹配完成")
-                        match_status_cell.setBackground(QColor("#fff3cd"))  # Light yellow
+                        match_status_cell.setBackground(QBrush(QColor("#a7e9af")))  # 浅绿色背景
                     else:
                         match_status_cell.setText("匹配存疑")
-                        match_status_cell.setBackground(QColor("#f8d7da"))  # Light red
+                        match_status_cell.setBackground(QBrush(QColor("#ffe066")))  # 黄色背景
                 
         except (ValueError, TypeError) as e:
             print(f"Error finding matches: {e}")
@@ -3196,13 +3223,15 @@ class PONAResultDialog(QDialog):
             
             self.results_table.setCellWidget(row, match_result_col, cell_widget)
             
-            # Update status cell
+            # Update status cell            
             match_status_cell = self.results_table.item(row, match_status_col)
             if match_status_cell:
                 match_status_cell.setText("错误")
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
             else:
                 match_status_cell = QTableWidgetItem("错误")
                 match_status_cell.setTextAlignment(Qt.AlignCenter)
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
                 self.results_table.setItem(row, match_status_col, match_status_cell)
     
     def update_match_status(self, row, status_col, selected_data):
@@ -3255,7 +3284,7 @@ class PONAResultDialog(QDialog):
             # If reference index is not available
             if reference_index is None:
                 match_status_cell.setText("无参考值")
-                match_status_cell.setBackground(QColor("#d1ecf1"))  # Light blue
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
                 return
                 
             # Calculate difference
@@ -3265,13 +3294,13 @@ class PONAResultDialog(QDialog):
             # Update match status based on the difference
             if difference <= tolerance / 2:  # Strict match
                 match_status_cell.setText("匹配成功")
-                match_status_cell.setBackground(QColor("#d4edda"))  # Light green
+                match_status_cell.setBackground(QBrush(QColor("#2ecc71")))  # 深绿色背景
             elif difference <= tolerance:  # Within tolerance
                 match_status_cell.setText("匹配完成")
-                match_status_cell.setBackground(QColor("#fff3cd"))  # Light yellow
+                match_status_cell.setBackground(QBrush(QColor("#a7e9af")))  # 浅绿色背景
             else:  # Outside tolerance
                 match_status_cell.setText("校正匹配成功")
-                match_status_cell.setBackground(QColor("#f8d7da"))  # Light red
+                match_status_cell.setBackground(QBrush(QColor("#2ecc71")))  # 深绿色背景
                 
         except (ValueError, TypeError) as e:
             print(f"Error updating match status: {e}")
@@ -3280,7 +3309,7 @@ class PONAResultDialog(QDialog):
             match_status_cell = self.results_table.item(row, status_col)
             if match_status_cell:
                 match_status_cell.setText("错误")
-                match_status_cell.setBackground(QColor("#f8d7da"))  # Light red
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
 
     def rematch_compounds(self):
         """重新匹配所有化合物，通过重新计算保留指数并在库中搜索"""

@@ -673,7 +673,7 @@ class SampleInfoDialog(QDialog):
         instruction_layout = QHBoxLayout(instruction_container)
         instruction_layout.setContentsMargins(0, 0, 0, 0)
         
-        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填')
+        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填（有效范围：8.000～12.000）')
         tip_label.setStyleSheet("color: #666666; font-size: 13px;")
         instruction_layout.addWidget(tip_label)
         
@@ -736,7 +736,7 @@ class SampleInfoDialog(QDialog):
         row6_layout = QHBoxLayout(row6)
         row6_layout.setContentsMargins(0, 0, 5, 5)
         row6_layout.setSpacing(20)
-        self.add_form_field(row6_layout, "甲烷出峰时间:", "methane_time", True)
+        self.add_form_field(row6_layout, "甲烷出峰时间(8.000～12.000):", "methane_time", True)
         self.add_form_field(row6_layout, "色谱处理软件:", "chroma_software")
         form_layout.addWidget(row6)
         
@@ -845,7 +845,81 @@ class SampleInfoDialog(QDialog):
     def validate_methane_time(self):
         """验证甲烷出峰时间是否已填写，更新确认按钮状态"""
         methane_time = self.methane_time_edit.text().strip()
-        self.import_button.setEnabled(len(methane_time) > 0)
+        
+        # 确保输入字段有值
+        is_valid = len(methane_time) > 0
+        
+        # 检查值是否在有效范围内
+        try:
+            if methane_time:
+                methane_value = float(methane_time)
+                # 检查甲烷出峰时间是否在8.000到12.000范围内
+                is_within_range = 8.000 <= methane_value <= 12.000
+                is_valid = is_valid and is_within_range
+                
+                # 如果不在范围内且有输入值，显示红色提示
+                if not is_within_range and methane_time:
+                    self.methane_time_edit.setStyleSheet("""
+                        QLineEdit {
+                            border: 1px solid #f44336;
+                            border-radius: 4px;
+                            padding: 3px 8px;
+                            background-color: #ffebee;
+                            font-size: 14px;
+                            min-height: 22px;
+                        }
+                    """)
+                else:
+                    self.methane_time_edit.setStyleSheet("""
+                        QLineEdit {
+                            border: 1px solid #ddd;
+                            border-radius: 4px;
+                            padding: 3px 8px;
+                            background-color: white;
+                            font-size: 14px;
+                            min-height: 22px;
+                        }
+                    """)
+        except ValueError:
+            # 如果不是有效的数字，则验证失败
+            is_valid = False
+            self.methane_time_edit.setStyleSheet("""
+                QLineEdit {
+                    border: 1px solid #f44336;
+                    border-radius: 4px;
+                    padding: 3px 8px;
+                    background-color: #ffebee;
+                    font-size: 14px;
+                    min-height: 22px;
+                }
+            """)
+            
+        # 更新确认按钮状态
+        self.import_button.setEnabled(is_valid)
+    
+    def accept(self):
+        """验证表单并关闭对话框"""
+        methane_time = self.methane_time_edit.text().strip()
+        
+        try:
+            # 检查甲烷出峰时间是否为有效数字
+            if not methane_time:
+                MessageDialog.warning(self, '验证失败', '请输入甲烷出峰时间')
+                return
+                
+            methane_value = float(methane_time)
+            
+            # 检查甲烷出峰时间是否在8.000到12.000范围内
+            if not (8.000 <= methane_value <= 12.000):
+                MessageDialog.warning(self, '验证失败', '请核对"甲烷出峰时间"，该值必须在8.000到12.000范围内')
+                return
+                
+        except ValueError:
+            MessageDialog.warning(self, '验证失败', '甲烷出峰时间必须是有效的数字')
+            return
+            
+        # 验证通过，关闭对话框
+        super().accept()
     
     def get_sample_info(self):
         """获取样品信息"""

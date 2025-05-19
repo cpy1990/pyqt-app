@@ -137,15 +137,15 @@ class SampleData(QObject):
             df = pd.read_excel(file_path, sheet_name=0)
             
             # 检查是否包含必要的列
-            required_columns = ['保留时间 [分钟]', '峰面积']
+            required_columns = ['保留时间 (min)', '峰面积 (signal*min)']
             found_columns = []
             
             for col in df.columns:
                 col_str = str(col)
                 if '保留时间' in col_str and '分钟' in col_str:
-                    found_columns.append('保留时间 [分钟]')
+                    found_columns.append('保留时间 (min)')
                 elif '峰面积' in col_str:
-                    found_columns.append('峰面积')
+                    found_columns.append('峰面积 (signal*min)')
             
             missing_columns = [col for col in required_columns if col not in found_columns]
             if missing_columns:
