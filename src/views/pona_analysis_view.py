@@ -5,8 +5,9 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
-from src.models.sample_data import SampleData
-from src.utils.data_manager import DataManager
+from models.sample_data import SampleData
+from models.reference_library import ReferenceLibrary
+from utils.data_manager import DataManager
 import pandas as pd
 import os
 import math
@@ -382,6 +383,7 @@ class PONAAnalysisView(QWidget):
         super().__init__(parent)
         self.sample_data = SampleData()
         self.data_manager = DataManager()
+        self.reference_library = ReferenceLibrary()
 
         # Define reference peaks and their carbon numbers
         self.reference_peaks = [
@@ -405,7 +407,7 @@ class PONAAnalysisView(QWidget):
         main_layout.setContentsMargins(30, 30, 30, 30)
         main_layout.setSpacing(10)  # Reduce overall spacing
 
-        # Create horizontal layout for dropdowns
+        # Create horizontal layout for all three dropdowns in one row
         dropdowns_layout = QHBoxLayout()
         dropdowns_layout.setSpacing(20)
 
@@ -424,15 +426,15 @@ class PONAAnalysisView(QWidget):
         # 连接重新加载数据信号
         self.sample_combo.requestReloadData.connect(self.load_samples)
         self.sample_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
-        self.sample_combo.setFixedSize(400, 32)
+        self.sample_combo.setFixedSize(350, 32)  # 调整宽度以适应三列布局
 
         left_section.addWidget(sample_label)
         left_section.addWidget(self.sample_combo)
-        left_section.addStretch()  # Restore the stretch
+        left_section.addStretch()
 
-        # Create right dropdown section (Library)
-        right_section = QVBoxLayout()
-        right_section.setSpacing(10)
+        # Create middle dropdown section (Library)
+        middle_section = QVBoxLayout()
+        middle_section.setSpacing(10)
         library_label = QLabel("选择标准库")
         library_label.setStyleSheet("""
             QLabel {
@@ -445,14 +447,36 @@ class PONAAnalysisView(QWidget):
         # 连接重新加载数据信号
         self.library_combo.requestReloadData.connect(self.load_libraries)
         self.library_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
-        self.library_combo.setFixedSize(400, 32)
+        self.library_combo.setFixedSize(350, 32)  # 调整宽度以适应三列布局
 
-        right_section.addWidget(library_label)
-        right_section.addWidget(self.library_combo)
-        right_section.addStretch()  # Restore the stretch
+        middle_section.addWidget(library_label)
+        middle_section.addWidget(self.library_combo)
+        middle_section.addStretch()
 
-        # Add sections to dropdowns layout
+        # Create right dropdown section (Reference Library)
+        right_section = QVBoxLayout()
+        right_section.setSpacing(10)
+        ref_library_label = QLabel("选择参考峰标准库")
+        ref_library_label.setStyleSheet("""
+            QLabel {
+                color: #333333;
+                font-size: 16px;
+                font-weight: bold;
+            }
+        """)
+        self.ref_library_combo = CustomDropdown()
+        # 连接重新加载数据信号
+        self.ref_library_combo.requestReloadData.connect(self.load_reference_libraries)
+        self.ref_library_combo.itemSelected.connect(self.check_button_state)  # Connect selection signal
+        self.ref_library_combo.setFixedSize(350, 32)  # 调整宽度以适应三列布局
+
+        right_section.addWidget(ref_library_label)
+        right_section.addWidget(self.ref_library_combo)
+        right_section.addStretch()
+
+        # Add all three sections to dropdowns layout
         dropdowns_layout.addLayout(left_section)
+        dropdowns_layout.addLayout(middle_section)
         dropdowns_layout.addLayout(right_section)
         dropdowns_layout.addStretch()
 
@@ -514,10 +538,13 @@ class PONAAnalysisView(QWidget):
         # Load data into combo boxes
         self.load_samples()
         self.load_libraries()
+        self.load_reference_libraries()
 
     def check_button_state(self, *args):
-        """Enable the analyze button only when both dropdowns have selections"""
-        if self.sample_combo.currentData is not None and self.library_combo.currentData is not None:
+        """Enable the analyze button only when all three dropdowns have selections"""
+        if (self.sample_combo.currentData is not None and 
+            self.library_combo.currentData is not None and 
+            self.ref_library_combo.currentData is not None):
             self.analyze_btn.setEnabled(True)
         else:
             self.analyze_btn.setEnabled(False)
@@ -598,6 +625,49 @@ class PONAAnalysisView(QWidget):
             self.library_combo.currentText = "请选择..."
             self.library_combo.currentData = None
             self.library_combo.input.setText("请选择...")
+
+        # If the selection changed, check if we need to update the button state
+        self.check_button_state()
+
+    def load_reference_libraries(self):
+        """Load reference libraries into the reference library combo box"""
+        # 保存当前选中的数据，以便在重新加载后尝试恢复选择
+        current_data = self.ref_library_combo.currentData
+
+        # 清空列表
+        self.ref_library_combo.clear()
+
+        # 从数据源获取最新参考峰校正库数据
+        reference_libraries = self.reference_library.get_libraries(reload=True)
+        
+        # 将参考峰校正库数据按导入时间倒序排序（最新的排在最前面）
+        reference_libraries = sorted(reference_libraries, key=lambda x: x['import_date'], reverse=True)
+
+        # 添加参考峰校正库到下拉框
+        for ref_lib in reference_libraries:
+            # Format: Library Name (Import Date)
+            display_text = f"{ref_lib['name']} ({ref_lib['import_date']})"
+            self.ref_library_combo.addItem(display_text, ref_lib['id'])
+
+        # 设置一个标志，表示是否找到之前选中的项    
+        found_previous_selection = False
+
+        # 尝试恢复之前的选择
+        if current_data is not None:
+            for i in range(self.ref_library_combo.listWidget.count()):
+                item = self.ref_library_combo.listWidget.item(i)
+                if item.data(Qt.UserRole) == current_data:
+                    self.ref_library_combo.currentText = item.text()
+                    self.ref_library_combo.currentData = current_data
+                    self.ref_library_combo.input.setText(item.text())
+                    found_previous_selection = True
+                    break
+
+        # 如果没有找到之前选中的项，或者没有任何参考峰校正库，则重置为初始状态
+        if not found_previous_selection or len(reference_libraries) == 0:
+            self.ref_library_combo.currentText = "请选择..."
+            self.ref_library_combo.currentData = None
+            self.ref_library_combo.input.setText("请选择...")
 
         # If the selection changed, check if we need to update the button state
         self.check_button_state()
