@@ -11,8 +11,8 @@ import hashlib
 from pathlib import Path
 import logging
 
-from src.utils.constants import DEFAULT_CONFIG
-from src.utils.logger import get_logger
+from .constants import DEFAULT_CONFIG
+from .logger import get_logger
 
 logger = get_logger(__name__)
 

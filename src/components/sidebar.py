@@ -22,11 +22,12 @@ class SidebarWidget(QWidget):
         # Create navigation buttons
         self.buttons = [
             self.create_nav_button("导入标准库", 0),
-            self.create_nav_button("导入样品数据", 1),
-            self.create_nav_button("开始PONA分析", 2),
-            self.create_nav_button("报告管理", 3),
+            self.create_nav_button("导入参考峰校正库", 1),
+            self.create_nav_button("导入样品数据", 2),
+            self.create_nav_button("开始PONA分析", 3),
+            self.create_nav_button("报告管理", 4),
         ]
-        
+
         # Add buttons to layout
         for button in self.buttons:
             layout.addWidget(button)

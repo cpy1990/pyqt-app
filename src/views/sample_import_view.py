@@ -3,7 +3,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QMessageBox, QLabel)
 from PyQt5.QtCore import Qt, pyqtSignal
 from datetime import datetime
-from models.sample_data import SampleData
+from src.models.sample_data import SampleData
 import os
 import shutil
 

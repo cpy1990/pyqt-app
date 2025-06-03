@@ -937,4 +937,327 @@ class SampleInfoDialog(QDialog):
             'methane_time': self.methane_time_edit.text().strip(),
             'chroma_software': self.chroma_software_edit.text().strip(),
         }
-        return self.sample_info 
+        return self.sample_info
+
+
+class ReferenceLibraryInfoDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.library_info = {}
+        self.file_path = ""
+        self.initUI()
+        
+    def initUI(self):
+        self.setWindowTitle('参考峰校正库信息填写')
+        self.setFixedSize(700, 580)
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f8f9fa;
+                border-radius: 5px;
+            }
+            QLabel {
+                color: #333333;
+                font-size: 14px;
+                background-color: transparent;
+                margin: 0px;
+                padding: 0px;
+            }
+            QPushButton {
+                background-color: #4a86e8;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                padding: 8px 16px;
+                font-size: 14px;
+                min-width: 80px;
+            }
+            QPushButton:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton:pressed {
+                background-color: #2a66c8;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #666666;
+            }
+            QPushButton#cancel_button {
+                background-color: #f5f7fa;
+                color: #333333;
+                border: 1px solid #dddddd;
+            }
+            QPushButton#cancel_button:hover {
+                background-color: #e9ecef;
+            }
+            QPushButton#cancel_button:pressed {
+                background-color: #dee2e6;
+            }
+            QLineEdit {
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 3px 8px;
+                background-color: white;
+                font-size: 14px;
+                min-height: 22px;
+            }
+            QWidget {
+                background-color: #f8f9fa;
+            }
+        """)
+        
+        # 主布局
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(30, 15, 30, 20)
+        main_layout.setSpacing(0)
+        
+        # 文件选择区域
+        file_container = QWidget()
+        file_container.setFixedHeight(32)
+        file_layout = QHBoxLayout(file_container)
+        file_layout.setContentsMargins(0, 0, 0, 0)
+        file_layout.setSpacing(5)
+        
+        file_label = QLabel('已选中文件:')
+        file_layout.addWidget(file_label)
+        
+        self.file_path_edit = QLineEdit()
+        self.file_path_edit.setReadOnly(True)
+        self.file_path_edit.setPlaceholderText("未选择文件")
+        file_layout.addWidget(self.file_path_edit)
+        
+        main_layout.addWidget(file_container)
+        
+        # 指示文本
+        instruction_container = QWidget()
+        instruction_container.setFixedHeight(24)
+        instruction_layout = QHBoxLayout(instruction_container)
+        instruction_layout.setContentsMargins(0, 0, 0, 0)
+        
+        tip_label = QLabel('请按需补充参考峰校正库信息，其中库名称必填')
+        tip_label.setStyleSheet("color: #666666; font-size: 13px;")
+        instruction_layout.addWidget(tip_label)
+        
+        main_layout.addWidget(instruction_container)
+        
+        # 表单区域
+        form_container = QWidget()
+        form_layout = QVBoxLayout(form_container)
+        form_layout.setContentsMargins(0, 0, 0, 0)
+        form_layout.setSpacing(15)
+        
+        # 表单行 1
+        row1 = QWidget()
+        row1_layout = QHBoxLayout(row1)
+        row1_layout.setContentsMargins(0, 0, 5, 5)
+        row1_layout.setSpacing(20)
+        self.add_form_field(row1_layout, "库名称:", "library_name", True)
+        self.add_form_field(row1_layout, "版本:", "version")
+        form_layout.addWidget(row1)
+        
+        # 表单行 2
+        row2 = QWidget()
+        row2_layout = QHBoxLayout(row2)
+        row2_layout.setContentsMargins(0, 0, 5, 5)
+        row2_layout.setSpacing(20)
+        self.add_form_field(row2_layout, "创建者:", "creator")
+        self.add_form_field(row2_layout, "适用仪器:", "applicable_instrument")
+        form_layout.addWidget(row2)
+        
+        # 表单行 3
+        row3 = QWidget()
+        row3_layout = QHBoxLayout(row3)
+        row3_layout.setContentsMargins(0, 0, 5, 5)
+        row3_layout.setSpacing(20)
+        self.add_form_field(row3_layout, "色谱柱类型:", "column_type")
+        self.add_form_field(row3_layout, "载气:", "carrier_gas")
+        form_layout.addWidget(row3)
+        
+        # 表单行 4 - 温度程序（占两列）
+        row4 = QWidget()
+        row4_layout = QHBoxLayout(row4)
+        row4_layout.setContentsMargins(0, 0, 5, 5)
+        row4_layout.setSpacing(20)
+        self.add_form_field(row4_layout, "温度程序:", "temperature_program")
+        # 添加一个空的占位widget以保持布局一致
+        spacer_widget = QWidget()
+        row4_layout.addWidget(spacer_widget)
+        form_layout.addWidget(row4)
+        
+        # 表单行 5 - 描述和备注（占两列）
+        row5 = QWidget()
+        row5_layout = QVBoxLayout(row5)
+        row5_layout.setContentsMargins(0, 0, 5, 5)
+        row5_layout.setSpacing(10)
+        
+        # 描述字段
+        desc_container = QWidget()
+        desc_layout = QVBoxLayout(desc_container)
+        desc_layout.setContentsMargins(0, 0, 0, 10)
+        desc_layout.setSpacing(6)
+        
+        desc_label = QLabel("描述:")
+        desc_layout.addWidget(desc_label)
+        
+        self.description_edit = QLineEdit()
+        self.description_edit.setObjectName("description")
+        self.description_edit.setFixedHeight(30)
+        desc_layout.addWidget(self.description_edit)
+        
+        row5_layout.addWidget(desc_container)
+        
+        # 备注字段
+        notes_container = QWidget()
+        notes_layout = QVBoxLayout(notes_container)
+        notes_layout.setContentsMargins(0, 0, 0, 10)
+        notes_layout.setSpacing(6)
+        
+        notes_label = QLabel("备注:")
+        notes_layout.addWidget(notes_label)
+        
+        self.notes_edit = QLineEdit()
+        self.notes_edit.setObjectName("notes")
+        self.notes_edit.setFixedHeight(30)
+        notes_layout.addWidget(self.notes_edit)
+        
+        row5_layout.addWidget(notes_container)
+        
+        form_layout.addWidget(row5)
+        
+        main_layout.addWidget(form_container)
+        main_layout.addStretch(1)
+        
+        # 底部按钮
+        footer_widget = QWidget()
+        footer_widget.setFixedHeight(45)
+        footer_layout = QHBoxLayout(footer_widget)
+        footer_layout.setContentsMargins(0, 5, 0, 0)
+        
+        button_container = QWidget()
+        button_layout = QHBoxLayout(button_container)
+        button_layout.setContentsMargins(0, 0, 0, 0)
+        button_layout.setSpacing(20)
+        
+        self.cancel_button = QPushButton('取消')
+        self.cancel_button.setObjectName("cancel_button")
+        self.cancel_button.setFixedSize(120, 32)
+        
+        self.import_button = QPushButton('确认导入')
+        self.import_button.setObjectName("import_button")
+        self.import_button.setStyleSheet("""
+            QPushButton#import_button {
+                background-color: #4a86e8;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-weight: bold;
+            }
+            QPushButton#import_button:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton#import_button:disabled {
+                background-color: #cccccc;
+                color: #666666;
+            }
+        """)
+        self.import_button.setFixedSize(120, 32)
+        self.import_button.setEnabled(False)  # 初始状态为禁用
+        
+        self.cancel_button.clicked.connect(self.reject)
+        self.import_button.clicked.connect(self.accept)
+        
+        button_layout.addStretch()
+        button_layout.addWidget(self.cancel_button)
+        button_layout.addWidget(self.import_button)
+        button_layout.addStretch()
+        
+        footer_layout.addWidget(button_container)
+        main_layout.addWidget(footer_widget)
+        
+        # 添加库名称字段的文本变化监听
+        self.library_name_edit.textChanged.connect(self.validate_library_name)
+    
+    def add_form_field(self, layout, label_text, field_name, required=False):
+        """创建单个表单字段并添加到布局中"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 10)
+        field_layout.setSpacing(6)
+        
+        # 标签
+        label = QLabel(label_text)
+        if required:
+            label.setText(f"{label_text} *")
+            label.setStyleSheet("color: #333333; font-weight: bold;")
+        field_layout.addWidget(label)
+        
+        # 输入框
+        edit = QLineEdit()
+        edit.setObjectName(field_name)
+        edit.setFixedHeight(30)
+        field_layout.addWidget(edit)
+        
+        # 保存引用以便后续访问
+        setattr(self, f"{field_name}_edit", edit)
+        
+        # 添加到主布局
+        layout.addWidget(field_container)
+    
+    def set_file_path(self, file_path):
+        """设置所选文件路径"""
+        self.file_path = file_path
+        if os.path.isfile(file_path):
+            self.file_path_edit.setText(file_path)
+            self.file_path_edit.setToolTip(file_path)
+        else:
+            # 如果是多文件选择的描述文本
+            self.file_path_edit.setText(file_path)
+            self.file_path_edit.setToolTip(file_path)
+            
+        self.file_path_edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                min-height: 25px;
+                color: #28a745;
+            }
+        """)
+    
+    def validate_library_name(self):
+        """验证库名称是否已填写，更新确认按钮状态"""
+        library_name = self.library_name_edit.text().strip()
+        
+        # 确保输入字段有值
+        is_valid = len(library_name) > 0
+            
+        # 更新确认按钮状态
+        self.import_button.setEnabled(is_valid)
+    
+    def accept(self):
+        """验证表单并关闭对话框"""
+        library_name = self.library_name_edit.text().strip()
+        
+        # 检查库名称是否已填写
+        if not library_name:
+            MessageDialog.warning(self, '验证失败', '请输入库名称')
+            return
+                
+        # 验证通过，关闭对话框
+        super().accept()
+    
+    def get_library_info(self):
+        """获取参考峰校正库信息"""
+        self.library_info = {
+            'library_name': self.library_name_edit.text().strip(),
+            'version': self.version_edit.text().strip(),
+            'creator': self.creator_edit.text().strip(),
+            'applicable_instrument': self.applicable_instrument_edit.text().strip(),
+            'column_type': self.column_type_edit.text().strip(),
+            'carrier_gas': self.carrier_gas_edit.text().strip(),
+            'temperature_program': self.temperature_program_edit.text().strip(),
+            'description': self.description_edit.text().strip(),
+            'notes': self.notes_edit.text().strip(),
+        }
+        return self.library_info 

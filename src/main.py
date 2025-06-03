@@ -8,9 +8,9 @@ import sys
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
 
-from src.views.main_window import MainWindow
-from src.utils.constants import APP_NAME, APP_VERSION
-from src.utils.logger import get_logger
+from views.main_window import MainWindow
+from utils.constants import APP_NAME, APP_VERSION
+from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
