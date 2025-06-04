@@ -1602,7 +1602,7 @@ class PONAResultDialog(QDialog):
             for col in self.df.columns:
                 headers.append(str(col))
             headers.extend(
-                ["参考峰 (正烷烃)", "碳数", "保留指数 (RI)", "匹配结果", "匹配状态"])
+                ["参考峰 (正烷烃)", "碳数（RI）", "保留指数 (RI)", "匹配结果", "匹配状态"])
             self.results_table.setHorizontalHeaderLabels(headers)
             
             # 为匹配状态列设置特殊样式
@@ -1728,7 +1728,7 @@ class PONAResultDialog(QDialog):
             
             # 设置特定列的固定宽度
             self.results_table.setColumnWidth(ref_peak_col, 150)
-            self.results_table.setColumnWidth(carbon_col, 60)
+            self.results_table.setColumnWidth(carbon_col, 90)
             self.results_table.setColumnWidth(retention_index_col, 200)
             self.results_table.setColumnWidth(match_result_col, 150)
             self.results_table.setColumnWidth(match_status_col, 100)
@@ -1747,7 +1747,7 @@ class PONAResultDialog(QDialog):
             QTimer.singleShot(200, lambda: self.progress_bar.setVisible(False))
             self.results_table.setVisible(True)
             
-            # 确保完成按钮已创建
+            # 确保按钮已创建 - 只创建标记完成按钮
             if not hasattr(self, 'complete_btn') or self.complete_btn is None:
                 if hasattr(self, 'button_layout') and self.button_layout is not None:
                     # 清除现有的按钮（如果有）
@@ -1756,9 +1756,10 @@ class PONAResultDialog(QDialog):
                         if item.widget():
                             item.widget().deleteLater()
                     
-                    # 创建完成按钮
+                    # 创建"标记完成"按钮
                     self.complete_btn = QPushButton("标记完成")
                     self.complete_btn.setFixedSize(200, 40)
+                    self.complete_btn.setEnabled(False)  # 初始禁用
                     self.complete_btn.clicked.connect(self.mark_as_completed)
                     self.complete_btn.setStyleSheet("""
                         QPushButton {
@@ -1803,6 +1804,10 @@ class PONAResultDialog(QDialog):
             
             QTimer.singleShot(100, lambda: self.create_visible_dropdowns(first_row, last_row))
             
+            # ===== 自动执行参考峰匹配 =====
+            # 在数据加载完成后自动进行参考峰匹配
+            QTimer.singleShot(500, self.auto_match_reference_peaks)
+            
         except Exception as e:
             error_msg = f"Error finishing loading: {str(e)}"
             print(error_msg)
@@ -1810,6 +1815,455 @@ class PONAResultDialog(QDialog):
             traceback.print_exc()
             self.is_loading_data = False
             self.progress_bar.setVisible(False)
+    
+    def auto_match_reference_peaks(self):
+        """自动进行参考峰匹配的主方法"""
+        print("\n=== 开始自动参考峰匹配 ===")
+        
+        # 显示加载指示器
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在自动匹配参考峰...")
+        self.loading_overlay.setVisible(True)
+        self.spinner_movie.start()
+        
+        # 延迟执行以确保UI更新
+        QTimer.singleShot(200, self.perform_auto_matching)
+    
+    def perform_auto_matching(self):
+        """执行自动匹配的具体逻辑"""
+        try:
+            # 跳过调试检查，直接开始参考峰匹配
+            print("🤖 开始参考峰自动匹配...")
+            
+            # 检查是否选择了参考峰标准库
+            if not (hasattr(self, 'parent') and self.parent() and 
+                    hasattr(self.parent(), 'ref_library_combo') and 
+                    self.parent().ref_library_combo.currentData is not None):
+                print("❌ 未选择参考峰标准库")
+                # 隐藏加载指示器
+                self.spinner_movie.stop()
+                self.loading_overlay.setVisible(False)
+                
+                QMessageBox.warning(self, "自动匹配失败", 
+                                  "未选择参考峰标准库。\n\n"
+                                  "请在PONA分析页面选择参考峰标准库后重新开始分析。")
+                return
+            
+            # 加载参考峰数据
+            reference_peak_data = self.load_reference_peak_data()
+            
+            if not reference_peak_data:
+                print("❌ 未能加载参考峰数据")
+                # 隐藏加载指示器
+                self.spinner_movie.stop()
+                self.loading_overlay.setVisible(False)
+                
+                error_msg = ("未能从参考峰标准库中加载正构烷烃数据。\n\n"
+                            "常见问题：\n"
+                            "• 文件格式不正确\n"
+                            "• 缺少必需的列\n"
+                            "• 正构烷烃名称不匹配")
+                
+                QMessageBox.warning(self, "自动匹配失败", error_msg)
+                return
+            
+            print(f"✓ 成功加载 {len(reference_peak_data)} 个参考峰数据")
+            
+            # 执行自动选择参考峰
+            success = self.execute_auto_selection(reference_peak_data)
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            if success:
+                # 如果自动选择成功，自动执行标记完成操作来计算碳数
+                selected_count = len(self.selected_reference_peaks)
+                if selected_count >= 2:
+                    # 按碳数排序显示选择的参考峰
+                    sorted_peaks = sorted(self.selected_reference_peaks.keys(), 
+                                        key=lambda x: self.carbon_numbers.get(x, 0))
+                    
+                    print(f"✓ 成功自动选择了 {selected_count} 个参考峰：{', '.join(sorted_peaks)}")
+                    print("🤖 现在自动执行标记完成操作...")
+                    
+                    # 自动执行标记完成操作（带加载效果）
+                    QTimer.singleShot(1000, self.auto_mark_completed_with_loading)
+                else:
+                    QMessageBox.information(self, "参考峰自动匹配完成", 
+                                          f"成功自动选择了 {selected_count} 个参考峰，但需要至少2个参考峰才能进行分析。\n\n"
+                                          f"请手动添加更多参考峰或调整参考峰标准库。")
+            else:
+                QMessageBox.warning(self, "自动匹配结果", 
+                                  "未能自动选择足够的参考峰。\n\n"
+                                  "可能的原因：\n"
+                                  "• 参考峰标准库的保留时间与样品数据不匹配\n"
+                                  "• 误差范围设置过小\n\n"
+                                  "建议：\n"
+                                  "• 检查参考峰标准库是否适用于当前样品\n"
+                                  "• 考虑手动选择参考峰")
+                
+        except Exception as e:
+            print(f"Error during auto matching: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动匹配错误", f"自动匹配过程中发生错误：{str(e)}")
+    
+    def execute_auto_selection(self, reference_peak_data):
+        """执行自动选择参考峰的核心逻辑，返回是否成功"""
+        if self.is_loading_data or self.df is None:
+            return False
+        
+        print(f"开始执行自动选择，参考峰数据: {len(reference_peak_data)} 个")
+        
+        # 按碳数排序参考峰数据，确保靠前的正构烷烃优先选择
+        reference_peak_data.sort(key=lambda x: x['carbon_number'])
+        
+        # 获取表格列索引
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        
+        # 找到保留时间列
+        retention_time_col = 1
+        
+        # 查找原始保留时间列（不包含"调整"的）
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header and "调整" not in header:
+                retention_time_col = i
+                print(f"使用原始保留时间列 index {i}: '{header}'")
+                break
+        
+        # 清除现有的参考峰选择
+        self.selected_reference_peaks = {}
+        
+        # 收集所有样品数据的保留时间
+        sample_data = []
+        for row in range(self.results_table.rowCount()):
+            rt_cell = self.results_table.item(row, retention_time_col)
+            if rt_cell and rt_cell.text():
+                try:
+                    sample_rt = float(rt_cell.text())
+                    sample_data.append({
+                        'row': row,
+                        'rt': sample_rt
+                    })
+                except (ValueError, TypeError):
+                    continue
+        
+        print(f"找到 {len(sample_data)} 个有效样品保留时间")
+        if len(sample_data) > 0:
+            rt_range = [min(s['rt'] for s in sample_data), max(s['rt'] for s in sample_data)]
+            print(f"样品RT范围: {rt_range[0]:.3f} - {rt_range[1]:.3f} min")
+        
+        # 记录已选择的参考峰，避免重复
+        selected_peaks = set()
+        selections = []  # 记录所有可能的选择
+        
+        # 为每个样品找到所有可能匹配的参考峰
+        total_matches = 0
+        for sample in sample_data:
+            sample_rt = sample['rt']
+            row = sample['row']
+            
+            # 找到所有在误差范围内的参考峰
+            possible_matches = []
+            
+            for ref_peak in reference_peak_data:
+                ref_rt = ref_peak['rt']
+                tolerance = ref_peak['tolerance']
+                difference = abs(sample_rt - ref_rt)
+                
+                # 检查是否在误差范围内
+                if difference <= tolerance:
+                    possible_matches.append({
+                        'peak': ref_peak,
+                        'difference': difference,
+                        'row': row,
+                        'sample_rt': sample_rt
+                    })
+                    print(f"✓ 匹配: Row {row+1} (RT={sample_rt:.3f}) <-> {ref_peak['name']} (RT={ref_rt:.3f}, diff={difference:.3f})")
+            
+            if possible_matches:
+                total_matches += len(possible_matches)
+                # 按差值排序，优先选择最接近的
+                possible_matches.sort(key=lambda x: x['difference'])
+                selections.extend(possible_matches)
+        
+        print(f"总计找到 {total_matches} 个潜在匹配")
+        
+        if not selections:
+            print("❌ 未找到任何匹配的参考峰")
+            return False
+        
+        # 按照优先级进行选择：
+        # 1. 先按参考峰的碳数排序（靠前的优先）
+        # 2. 然后按差值排序（最接近的优先）
+        selections.sort(key=lambda x: (x['peak']['carbon_number'], x['difference']))
+        
+        # 逐个处理选择，避免重复
+        final_selections = {}
+        
+        for selection in selections:
+            peak_name = selection['peak']['name']
+            row = selection['row']
+            
+            # 如果这个参考峰还没有被选择，且这一行还没有分配参考峰
+            if peak_name not in selected_peaks and row not in final_selections:
+                final_selections[row] = selection
+                selected_peaks.add(peak_name)
+        
+        # 应用最终选择
+        for row, selection in final_selections.items():
+            peak_name = selection['peak']['name']
+            
+            # 确保该行有下拉菜单组件
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key not in self.cell_widgets_created:
+                self.create_dropdown_for_cell(row, ref_peak_col)
+            
+            # 获取下拉菜单组件
+            cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+            if cell_widget:
+                dropdown = None
+                for child in cell_widget.children():
+                    if isinstance(child, TableCellDropdown):
+                        dropdown = child
+                        break
+                
+                if dropdown:
+                    # 设置选择
+                    dropdown.currentText = peak_name
+                    dropdown.currentData = peak_name
+                    dropdown.input.setText(peak_name)
+                    dropdown.previous_data = peak_name
+                    
+                    # 更新碳数
+                    carbon_cell = self.results_table.item(row, carbon_col)
+                    if carbon_cell:
+                        carbon_number = self.carbon_numbers.get(peak_name, "")
+                        carbon_cell.setText(str(carbon_number))
+                    
+                    # 记录选择
+                    self.selected_reference_peaks[peak_name] = row
+                    
+                    print(f"自动选择: {peak_name} -> Row {row+1} (RT: {selection['sample_rt']:.3f}, 差值: {selection['difference']:.3f})")
+        
+        # 更新所有下拉菜单的可用状态
+        for row in range(self.results_table.rowCount()):
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key in self.cell_widgets_created:
+                cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+                if cell_widget:
+                    dropdown = None
+                    for child in cell_widget.children():
+                        if isinstance(child, TableCellDropdown):
+                            dropdown = child
+                            break
+                    
+                    if dropdown:
+                        # 更新可用/禁用状态
+                        for i in range(dropdown.listWidget.count()):
+                            item = dropdown.listWidget.item(i)
+                            peak = item.data(Qt.UserRole)
+                            if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
+                                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                                item.setData(Qt.UserRole + 1, False)
+                            else:
+                                item.setFlags(item.flags() | Qt.ItemIsEnabled)
+                                item.setData(Qt.UserRole + 1, True)
+        
+        # 更新计数和按钮状态
+        self.count_filled_reference_peaks()
+        
+        selected_count = len(selected_peaks)
+        print(f"✓ 成功自动选择了 {selected_count} 个参考峰")
+        
+        return selected_count > 0
+    
+    def auto_complete_analysis(self):
+        """自动完成完整的分析流程"""
+        print("\n=== 开始自动完成分析流程 ===")
+        
+        # 显示加载指示器
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在自动计算碳数和匹配化合物...")
+        self.loading_overlay.setVisible(True)
+        self.spinner_movie.start()
+        
+        # 延迟执行以确保UI更新
+        QTimer.singleShot(500, self.perform_auto_complete_analysis)
+    
+    def perform_auto_complete_analysis(self):
+        """执行自动完成分析的具体逻辑"""
+        try:
+            # 1. 自动标记完成（碳数计算）
+            print("步骤1: 执行碳数自动计算...")
+            self.perform_mark_completed()
+            
+            # 2. 延迟执行保留指数计算和化合物匹配
+            print("步骤2: 准备执行保留指数计算和化合物匹配...")
+            QTimer.singleShot(1000, self.auto_verification_and_matching)
+            
+        except Exception as e:
+            print(f"Error during auto complete analysis: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动分析错误", f"自动分析过程中发生错误：{str(e)}")
+    
+    def auto_verification_and_matching(self):
+        """自动执行核对完成和化合物匹配"""
+        try:
+            print("步骤3: 执行保留指数计算和化合物匹配...")
+            
+            # 调用共享计算方法
+            library_data, reference_data = self.calculate_retention_indices()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            # 创建最终的按钮组合
+            self.setup_final_buttons()
+            
+            print("✅ PONA分析已完成 - 参考峰自动选择、碳数自动计算、保留指数计算、化合物自动匹配")
+            
+        except Exception as e:
+            print(f"Error during auto verification and matching: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动分析错误", f"保留指数计算和化合物匹配过程中发生错误：{str(e)}")
+    
+    def setup_final_buttons(self):
+        """设置最终的按钮组合"""
+        # 清除现有按钮
+        if hasattr(self, 'button_layout') and self.button_layout is not None:
+            while self.button_layout.count():
+                item = self.button_layout.takeAt(0)
+                if item.widget():
+                    widget = item.widget()
+                    widget.setParent(None)
+                    widget.deleteLater()
+        
+        # 重置按钮引用
+        self.verify_btn = None
+        self.readjust_btn = None
+        self.reajust_btn = None
+        self.complete_btn = None
+        
+        # 创建最终的按钮组合
+        # 1. "上一步"按钮
+        self.reajust_btn = QPushButton("重新调整")
+        self.reajust_btn.setFixedSize(200, 40)
+        self.reajust_btn.clicked.connect(self.restore_dropdowns)
+        self.reajust_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #e67e22;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #d35400;
+            }
+            QPushButton:pressed {
+                background-color: #c0392b;
+            }
+        """)
+        
+        # 2. "重新匹配"按钮
+        self.finished_btn = QPushButton("重新匹配")
+        self.finished_btn.setFixedSize(200, 40)
+        self.finished_btn.clicked.connect(self.rematch_compounds)
+        self.finished_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #bdc3c7;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #95a5a6;
+            }
+            QPushButton:pressed {
+                background-color: #7f8c8d;
+            }
+        """)
+        
+        # 3. "查看匹配情况"按钮
+        self.view_results_btn = QPushButton("查看匹配情况")
+        self.view_results_btn.setFixedSize(200, 40)
+        self.view_results_btn.clicked.connect(self.view_match_status)
+        self.view_results_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #3498db;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #2980b9;
+            }
+            QPushButton:pressed {
+                background-color: #1a5276;
+            }
+        """)
+        
+        # 4. "生成报告"按钮
+        self.generate_report_btn = QPushButton("生成报告")
+        self.generate_report_btn.setFixedSize(200, 40)
+        self.generate_report_btn.clicked.connect(self.generate_report)
+        self.generate_report_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #27ae60;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #219653;
+            }
+            QPushButton:pressed {
+                background-color: #1e8449;
+            }
+        """)
+        
+        # 在布局中添加按钮并间隔
+        self.button_layout.addStretch()
+        self.button_layout.addWidget(self.reajust_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.finished_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.view_results_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.generate_report_btn)
+        self.button_layout.addStretch()
 
     def restore_dropdowns(self):
         """恢复下拉菜单以进行调整"""
@@ -1940,6 +2394,8 @@ class PONAResultDialog(QDialog):
             self.finished_btn = None
             self.view_results_btn = None
             self.generate_report_btn = None
+            self.auto_select_btn = None
+            self.debug_ref_lib_btn = None
             
             # 创建新的完成按钮
             self.complete_btn = QPushButton("标记完成")
@@ -2284,7 +2740,8 @@ class PONAResultDialog(QDialog):
         self.loading_overlay.setVisible(False)
 
         # Show verification message
-        QMessageBox.information(self, "计算完成", "碳数自动计算完成，请核对")
+        selected_reference_count = len(self.selected_reference_peaks)
+        QMessageBox.information(self, "计算完成", f"参考峰已自动标记{selected_reference_count}个，请核对参考峰以及碳数")
 
         # Update button UI to show both verification and readjustment buttons
         self.setup_dual_buttons()
@@ -2350,25 +2807,174 @@ class PONAResultDialog(QDialog):
         self.button_layout.addStretch()
 
     def verification_completed(self):
-        """Handle the verification completion"""
-        # Show loading overlay
+        """Handle the verification completion - directly calculate retention indices"""
+        print("🤖 用户确认完成，开始自动计算保留指数...")
+        
+        # 清除现有按钮
+        while self.button_layout.count():
+            item = self.button_layout.takeAt(0)
+            if item.widget():
+                widget = item.widget()
+                widget.setParent(None)
+                widget.deleteLater()
+        
+        # 清除引用
+        self.verify_btn = None
+        self.readjust_btn = None
+        self.complete_btn = None
+        
+        # 显示加载覆盖层
         self.loading_overlay.setGeometry(self.rect())
         self.loading_overlay.raise_()
-        # Set appropriate message for calculation
-        self.loading_label.setText("数据计算中...")
+        self.loading_label.setText("正在计算保留指数和匹配化合物...")
         self.loading_overlay.setVisible(True)
-
-        # Start spinner animation
+        
+        # 启动加载动画
         self.spinner_movie.start()
-
-        # Disable buttons during loading but don't remove them yet
-        if hasattr(self, 'verify_btn') and self.verify_btn is not None:
-            self.verify_btn.setEnabled(False)
-        if hasattr(self, 'readjust_btn') and self.readjust_btn is not None:
-            self.readjust_btn.setEnabled(False)
-
-        # Start timer for 2 seconds
-        self.loading_timer.start(2000)  # 2000 ms = 2 seconds
+        
+        # 延迟执行计算，让用户看到加载效果
+        QTimer.singleShot(1500, self.auto_calculate_and_match)
+    
+    def auto_calculate_and_match(self):
+        """自动执行保留指数计算和化合物匹配"""
+        try:
+            print("🔄 执行保留指数计算和化合物匹配...")
+            
+            # 调用共享计算方法
+            library_data, reference_data = self.calculate_retention_indices()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            # 创建最终的操作按钮组合
+            self.setup_final_action_buttons()
+            
+            print("✅ PONA分析已完成 - 参考峰自动选择、碳数自动计算、保留指数计算、化合物自动匹配")
+            
+        except Exception as e:
+            print(f"Error during auto calculation and matching: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动分析错误", f"保留指数计算和化合物匹配过程中发生错误：{str(e)}")
+    
+    def setup_final_action_buttons(self):
+        """设置最终的操作按钮组合"""
+        # 清除现有按钮
+        if hasattr(self, 'button_layout') and self.button_layout is not None:
+            while self.button_layout.count():
+                item = self.button_layout.takeAt(0)
+                if item.widget():
+                    widget = item.widget()
+                    widget.setParent(None)
+                    widget.deleteLater()
+        
+        # 重置按钮引用
+        self.verify_btn = None
+        self.readjust_btn = None
+        self.reajust_btn = None
+        self.complete_btn = None
+        
+        # 创建最终的按钮组合
+        # 1. "重新调整"按钮
+        self.reajust_btn = QPushButton("重新调整")
+        self.reajust_btn.setFixedSize(200, 40)
+        self.reajust_btn.clicked.connect(self.restore_dropdowns)
+        self.reajust_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #e67e22;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #d35400;
+            }
+            QPushButton:pressed {
+                background-color: #c0392b;
+            }
+        """)
+        
+        # 2. "重新匹配"按钮
+        self.finished_btn = QPushButton("重新匹配")
+        self.finished_btn.setFixedSize(200, 40)
+        self.finished_btn.clicked.connect(self.rematch_compounds)
+        self.finished_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #bdc3c7;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #95a5a6;
+            }
+            QPushButton:pressed {
+                background-color: #7f8c8d;
+            }
+        """)
+        
+        # 3. "查看匹配情况"按钮
+        self.view_results_btn = QPushButton("查看匹配情况")
+        self.view_results_btn.setFixedSize(200, 40)
+        self.view_results_btn.clicked.connect(self.view_match_status)
+        self.view_results_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #3498db;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #2980b9;
+            }
+            QPushButton:pressed {
+                background-color: #1a5276;
+            }
+        """)
+        
+        # 4. "生成报告"按钮
+        self.generate_report_btn = QPushButton("生成报告")
+        self.generate_report_btn.setFixedSize(200, 40)
+        self.generate_report_btn.clicked.connect(self.generate_report)
+        self.generate_report_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #27ae60;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #219653;
+            }
+            QPushButton:pressed {
+                background-color: #1e8449;
+            }
+        """)
+        
+        # 在布局中添加按钮并间隔
+        self.button_layout.addStretch()
+        self.button_layout.addWidget(self.reajust_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.finished_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.view_results_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.generate_report_btn)
+        self.button_layout.addStretch()
 
     def calculate_retention_indices(self):
         """共享方法：计算保留指数并寻找匹配结果"""
@@ -3331,7 +3937,17 @@ class PONAResultDialog(QDialog):
     
     def update_match_status(self, row, status_col, selected_data):
         """Update the match status when a dropdown selection changes"""
+        # Get match status cell
+        match_status_cell = self.results_table.item(row, status_col)
+        if not match_status_cell:
+            match_status_cell = QTableWidgetItem("")
+            match_status_cell.setTextAlignment(Qt.AlignCenter)
+            self.results_table.setItem(row, status_col, match_status_cell)
+        
+        # Handle case when user selects "请选择..." (clears selection)
         if not selected_data:
+            match_status_cell.setText("需调整")
+            match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
             return
             
         # Get retention index column
@@ -3341,6 +3957,8 @@ class PONAResultDialog(QDialog):
         # Get calculated retention index
         ri_cell = self.results_table.item(row, retention_index_col)
         if not ri_cell or not ri_cell.text():
+            match_status_cell.setText("需调整")
+            match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
             return
             
         try:
@@ -3357,6 +3975,8 @@ class PONAResultDialog(QDialog):
                     
             rt_cell = self.results_table.item(row, retention_time_col)
             if not rt_cell or not rt_cell.text():
+                match_status_cell.setText("需调整")
+                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
                 return
                 
             retention_time = float(rt_cell.text())
@@ -3368,13 +3988,6 @@ class PONAResultDialog(QDialog):
                 reference_index = selected_data['kovats_index']
             elif not use_kovats and selected_data.get('linear_index') is not None:
                 reference_index = selected_data['linear_index']
-                
-            # Get match status cell
-            match_status_cell = self.results_table.item(row, status_col)
-            if not match_status_cell:
-                match_status_cell = QTableWidgetItem("")
-                match_status_cell.setTextAlignment(Qt.AlignCenter)
-                self.results_table.setItem(row, status_col, match_status_cell)
                 
             # If reference index is not available
             if reference_index is None:
@@ -3401,10 +4014,8 @@ class PONAResultDialog(QDialog):
             print(f"Error updating match status: {e}")
             
             # Set error status
-            match_status_cell = self.results_table.item(row, status_col)
-            if match_status_cell:
-                match_status_cell.setText("错误")
-                match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
+            match_status_cell.setText("错误")
+            match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
 
     def rematch_compounds(self):
         """重新匹配所有化合物，通过重新计算保留指数并在库中搜索"""
@@ -3526,4 +4137,979 @@ class PONAResultDialog(QDialog):
                 item.setData(Qt.UserRole + 1, True)  # 标记为可用
                 
             dropdown.listWidget.addItem(item)
+
+    def load_reference_peak_data(self):
+        """从参考峰标准库中加载正构烷烃数据"""
+        reference_peak_data = []
+        
+        # 获取选中的参考峰标准库
+        if hasattr(self, 'parent') and self.parent():
+            parent_view = self.parent()
+            if hasattr(parent_view, 'ref_library_combo') and parent_view.ref_library_combo.currentData is not None:
+                ref_lib_id = parent_view.ref_library_combo.currentData
+                reference_library = ReferenceLibrary()
+                ref_lib = reference_library.get_library(ref_lib_id)
+                
+                if ref_lib and ref_lib.get('file_path') and os.path.exists(ref_lib.get('file_path')):
+                    try:
+                        ref_lib_path = ref_lib.get('file_path')
+                        print(f"Loading reference peak data from: {ref_lib_path}")
+                        
+                        # 读取参考峰标准库Excel文件
+                        import pandas as pd
+                        try:
+                            # 尝试读取Excel文件，指定引擎
+                            df = None
+                            try:
+                                df = pd.read_excel(ref_lib_path, sheet_name=0, engine='openpyxl')
+                                print(f"Successfully loaded Excel file with openpyxl engine: {len(df)} rows and {len(df.columns)} columns")
+                            except Exception as e1:
+                                print(f"Failed to read with openpyxl: {e1}")
+                                try:
+                                    df = pd.read_excel(ref_lib_path, sheet_name=0, engine='xlrd')
+                                    print(f"Successfully loaded Excel file with xlrd engine: {len(df)} rows and {len(df.columns)} columns")
+                                except Exception as e2:
+                                    print(f"Failed to read with xlrd: {e2}")
+                                    # 尝试作为CSV读取
+                                    try:
+                                        df = pd.read_csv(ref_lib_path, encoding='utf-8')
+                                        print(f"Successfully loaded as CSV file: {len(df)} rows and {len(df.columns)} columns")
+                                    except Exception as e3:
+                                        print(f"Failed to read as CSV with UTF-8: {e3}")
+                                        try:
+                                            df = pd.read_csv(ref_lib_path, encoding='gbk')
+                                            print(f"Successfully loaded as CSV file with GBK encoding: {len(df)} rows and {len(df.columns)} columns")
+                                        except Exception as e4:
+                                            print(f"Failed to read as CSV with GBK: {e4}")
+                                            raise Exception("Unable to read file with any supported format")
+                            
+                            if df is None or len(df) == 0:
+                                print("❌ Failed to load file or file is empty")
+                                return reference_peak_data
+                            
+                            # 打印所有列名进行调试
+                            print("Available columns in reference library:")
+                            for i, col in enumerate(df.columns):
+                                print(f"  Column {i}: '{col}'")
+                            
+                            # 检查文件是否是样品数据而不是参考峰标准库
+                            # 样品数据通常只有保留时间和峰面积两列
+                            if len(df.columns) == 2:
+                                col1_str = str(df.columns[0]).lower()
+                                col2_str = str(df.columns[1]).lower()
+                                if (('保留时间' in col1_str or 'rt' in col1_str) and 
+                                    ('面积' in col2_str or 'area' in col2_str)):
+                                    print("❌ 检测到这是样品数据文件，不是参考峰标准库！")
+                                    print("  样品数据文件通常只包含保留时间和峰面积两列")
+                                    print("  参考峰标准库应该包含：保留时间、化合物名称、误差范围等列")
+                                    print("  请选择正确的参考峰标准库文件")
+                                    return reference_peak_data
+                            
+                            # 查找相关列
+                            rt_col = None
+                            name_col = None
+                            tolerance_col = None
+                            
+                            for col in df.columns:
+                                col_str = str(col).lower()
+                                if '保留时间' in col_str or 'rt' in col_str or '时间' in col_str:
+                                    rt_col = col
+                                    print(f"Found retention time column: '{col}'")
+                                elif '正构烷烃' in col_str or '化合物' in col_str or '名称' in col_str or 'compound' in col_str or 'name' in col_str:
+                                    name_col = col
+                                    print(f"Found compound name column: '{col}'")
+                                elif '误差' in col_str or 'tolerance' in col_str or '±' in col_str or '偏差' in col_str:
+                                    tolerance_col = col
+                                    print(f"Found tolerance column: '{col}'")
+                            
+                            print(f"Column mapping - RT: {rt_col}, Name: {name_col}, Tolerance: {tolerance_col}")
+                            
+                            if not rt_col:
+                                print("❌ Warning: No retention time column found!")
+                                print("Expected column names containing: '保留时间', 'RT', '时间', 'retention time'")
+                            
+                            if not name_col:
+                                print("❌ Warning: No compound name column found!")
+                                print("Expected column names containing: '正构烷烃', '化合物', '名称', 'compound', 'name'")
+                                print("❌ 这可能不是有效的参考峰标准库文件")
+                                return reference_peak_data
+                            
+                            # 打印前几行数据进行调试
+                            print("First 3 rows of data:")
+                            for i in range(min(3, len(df))):
+                                print(f"  Row {i}: {dict(df.iloc[i])}")
+                            
+                            # 打印支持的正构烷烃名称
+                            print("Supported reference peaks:")
+                            for peak in self.reference_peaks:
+                                print(f"  '{peak}'")
+                            
+                            # 提取正构烷烃数据
+                            processed_rows = 0
+                            matched_rows = 0
+                            
+                            for idx, row in df.iterrows():
+                                processed_rows += 1
+                                try:
+                                    # 检查化合物名称是否包含正构烷烃
+                                    if name_col and pd.notna(row[name_col]):
+                                        compound_name = str(row[name_col]).strip()
+                                        print(f"Processing row {idx}: compound = '{compound_name}'")
+                                        
+                                        # 检查是否是正构烷烃
+                                        found_alkane = None
+                                        for peak_name in self.reference_peaks:
+                                            if peak_name in compound_name:
+                                                found_alkane = peak_name
+                                                print(f"  Matched '{compound_name}' to reference peak '{peak_name}'")
+                                                break
+                                        
+                                        if not found_alkane:
+                                            print(f"  No match found for '{compound_name}'")
+                                        
+                                        if found_alkane and rt_col and pd.notna(row[rt_col]):
+                                            try:
+                                                rt_value = float(row[rt_col])
+                                                print(f"  RT value: {rt_value}")
+                                                
+                                                # 获取误差范围，如果没有则使用默认值
+                                                tolerance = 0.5  # 默认误差范围
+                                                if tolerance_col and pd.notna(row[tolerance_col]):
+                                                    try:
+                                                        tolerance = float(row[tolerance_col])
+                                                        print(f"  Custom tolerance: {tolerance}")
+                                                    except (ValueError, TypeError):
+                                                        print(f"  Failed to parse tolerance, using default: {tolerance}")
+                                                else:
+                                                    print(f"  No tolerance column or value, using default: {tolerance}")
+                                                
+                                                reference_peak_data.append({
+                                                    'name': found_alkane,
+                                                    'rt': rt_value,
+                                                    'tolerance': tolerance,
+                                                    'carbon_number': self.carbon_numbers.get(found_alkane, 0)
+                                                })
+                                                
+                                                matched_rows += 1
+                                                print(f"  ✓ Added reference peak: {found_alkane}, RT: {rt_value}, Tolerance: ±{tolerance}")
+                                                
+                                            except (ValueError, TypeError) as e:
+                                                print(f"  Error parsing RT value: {e}")
+                                        else:
+                                            if not found_alkane:
+                                                print(f"  Skipped: compound name doesn't match any reference peak")
+                                            elif not rt_col:
+                                                print(f"  Skipped: no retention time column found")
+                                            elif pd.isna(row[rt_col]):
+                                                print(f"  Skipped: retention time value is empty")
+                                    else:
+                                        print(f"Row {idx}: No compound name or empty compound name")
+                                            
+                                except (ValueError, TypeError) as e:
+                                    print(f"Error processing row {idx}: {e}")
+                                    continue
+                            
+                            print(f"Processing summary: {processed_rows} rows processed, {matched_rows} reference peaks found")
+                                    
+                        except Exception as e:
+                            print(f"Error reading reference peak library: {e}")
+                            import traceback
+                            traceback.print_exc()
+                            
+                    except Exception as e:
+                        print(f"Error loading reference peak library file: {e}")
+                        import traceback
+                        traceback.print_exc()
+                else:
+                    print("Reference library file not found or invalid")
+                    if not ref_lib:
+                        print("  ref_lib is None")
+                    elif not ref_lib.get('file_path'):
+                        print("  file_path is missing")
+                    elif not os.path.exists(ref_lib.get('file_path')):
+                        print(f"  file does not exist: {ref_lib.get('file_path')}")
+            else:
+                print("Reference library combo not found or no data selected")
+        else:
+            print("Parent view not found")
+        
+        print(f"Final result: {len(reference_peak_data)} reference peaks loaded")
+        return reference_peak_data
+
+    def debug_reference_library(self):
+        """调试参考峰标准库，打印详细信息帮助用户诊断问题"""
+        print("\n=== 参考峰标准库调试信息 ===")
+        
+        # 检查是否选择了参考峰标准库
+        if not (hasattr(self, 'parent') and self.parent() and 
+                hasattr(self.parent(), 'ref_library_combo') and 
+                self.parent().ref_library_combo.currentData is not None):
+            print("❌ 未选择参考峰标准库")
+            return False
+        
+        # 获取参考峰标准库信息
+        parent_view = self.parent()
+        ref_lib_id = parent_view.ref_library_combo.currentData
+        reference_library = ReferenceLibrary()
+        ref_lib = reference_library.get_library(ref_lib_id)
+        
+        if not ref_lib:
+            print("❌ 无法获取参考峰标准库信息")
+            return False
+        
+        print(f"✓ 参考峰标准库: {ref_lib.get('name', 'Unknown')}")
+        print(f"✓ 文件路径: {ref_lib.get('file_path', 'Unknown')}")
+        
+        # 检查文件是否存在
+        if not ref_lib.get('file_path') or not os.path.exists(ref_lib.get('file_path')):
+            print("❌ 参考峰标准库文件不存在")
+            return False
+        
+        print("✓ 文件存在")
+        
+        # 尝试读取文件
+        try:
+            import pandas as pd
+            df = pd.read_excel(ref_lib.get('file_path'), sheet_name=0)
+            print(f"✓ 成功读取文件: {len(df)} 行, {len(df.columns)} 列")
+            
+            # 检查是否误选了样品数据文件
+            print(f"\n🔍 文件内容类型检查:")
+            if len(df.columns) == 2:
+                col1_str = str(df.columns[0]).lower()
+                col2_str = str(df.columns[1]).lower()
+                if (('保留时间' in col1_str or 'rt' in col1_str) and 
+                    ('面积' in col2_str or 'area' in col2_str)):
+                    print("❌ 检测到这是样品数据文件，不是参考峰标准库！")
+                    print("  📄 样品数据文件特征: 只有保留时间和峰面积两列")
+                    print("  📋 参考峰标准库应包含: 保留时间、化合物名称、误差范围等列")
+                    print("  💡 请重新选择正确的参考峰标准库文件")
+                    return False
+            
+            print(f"✓ 文件包含{len(df.columns)}列，看起来像参考峰标准库文件")
+            
+            # 检查列名
+            print("\n📋 列名检查:")
+            found_rt = False
+            found_name = False
+            found_tolerance = False
+            
+            for i, col in enumerate(df.columns):
+                col_str = str(col).lower()
+                is_rt = '保留时间' in col_str or 'rt' in col_str or '时间' in col_str
+                is_name = '正构烷烃' in col_str or '化合物' in col_str or '名称' in col_str or 'compound' in col_str or 'name' in col_str
+                is_tolerance = '误差' in col_str or 'tolerance' in col_str or '±' in col_str or '偏差' in col_str
+                
+                status = ""
+                if is_rt:
+                    status += "🕒保留时间 "
+                    found_rt = True
+                if is_name:
+                    status += "📝化合物名称 "
+                    found_name = True
+                if is_tolerance:
+                    status += "📏误差范围 "
+                    found_tolerance = True
+                
+                print(f"  列 {i}: '{col}' {status}")
+            
+            print(f"\n📊 必需列检查:")
+            print(f"  保留时间列: {'✓' if found_rt else '❌'}")
+            print(f"  化合物名称列: {'✓' if found_name else '❌'}")
+            print(f"  误差范围列: {'✓' if found_tolerance else '⚠️ (可选，将使用默认值0.5)'}")
+            
+            # 检查数据内容
+            print(f"\n🔍 数据内容检查:")
+            supported_peaks = set(self.reference_peaks)
+            found_peaks = set()
+            
+            for idx, row in df.iterrows():
+                for col in df.columns:
+                    if pd.notna(row[col]):
+                        value = str(row[col]).strip()
+                        for peak in supported_peaks:
+                            if peak in value:
+                                found_peaks.add(peak)
+                                break
+            
+            print(f"  支持的正构烷烃总数: {len(supported_peaks)}")
+            print(f"  文件中找到的正构烷烃: {len(found_peaks)}")
+            
+            if found_peaks:
+                print("  ✓ 找到的正构烷烃:")
+                for peak in sorted(found_peaks, key=lambda x: self.carbon_numbers.get(x, 0)):
+                    print(f"    - {peak}")
+            
+            missing_peaks = supported_peaks - found_peaks
+            if missing_peaks:
+                print("  ⚠️ 未找到的正构烷烃:")
+                for peak in sorted(missing_peaks, key=lambda x: self.carbon_numbers.get(x, 0)):
+                    print(f"    - {peak}")
+            
+            # 如果没有找到基本要求，给出建议
+            if not found_rt or not found_name:
+                print(f"\n❌ 文件格式不符合要求:")
+                if not found_rt:
+                    print("  - 缺少保留时间列，列名应包含：'保留时间'、'RT'、'时间'")
+                if not found_name:
+                    print("  - 缺少化合物名称列，列名应包含：'正构烷烃'、'化合物'、'名称'")
+                print("  请参考《参考峰标准库格式说明》文档修正文件格式")
+                return False
+            
+            if len(found_peaks) == 0:
+                print(f"\n❌ 文件中未找到任何支持的正构烷烃")
+                print("  支持的正构烷烃名称:")
+                for peak in sorted(supported_peaks, key=lambda x: self.carbon_numbers.get(x, 0)):
+                    print(f"    - {peak}")
+                print("  请确保化合物名称列中包含这些名称")
+                return False
+            
+            print(f"\n✅ 参考峰标准库格式检查通过!")
+            return True
+            
+        except Exception as e:
+            print(f"❌ 读取文件时出错: {e}")
+            import traceback
+            traceback.print_exc()
+            return False
+
+    def auto_select_reference_peaks(self):
+        """根据参考峰标准库自动选择参考峰"""
+        if self.is_loading_data or self.df is None:
+            return
+        
+        print("\n=== 开始自动选择参考峰 ===")
+        
+        # 首先运行调试检查
+        if not self.debug_reference_library():
+            print("❌ 参考峰标准库调试检查失败，无法继续自动选择")
+            return
+        
+        # 检查是否选择了参考峰标准库
+        if not (hasattr(self, 'parent') and self.parent() and 
+                hasattr(self.parent(), 'ref_library_combo') and 
+                self.parent().ref_library_combo.currentData is not None):
+            QMessageBox.warning(self, "未选择参考峰标准库", 
+                              "请先在PONA分析页面选择一个参考峰标准库，然后重新开始分析。")
+            return
+        
+        # 加载参考峰数据
+        reference_peak_data = self.load_reference_peak_data()
+        
+        if not reference_peak_data:
+            print("No reference peak data available for auto-selection")
+            # 显示更详细的错误信息
+            error_msg = ("未能从参考峰标准库中加载正构烷烃数据。\n\n"
+                        "常见问题和解决方法：\n\n"
+                        "1. 文件格式错误\n"
+                        "   - 确保选择的是参考峰标准库文件，不是样品数据文件\n"
+                        "   - 样品数据文件通常只有保留时间和峰面积两列\n"
+                        "   - 参考峰标准库需要包含化合物名称列\n\n"
+                        "2. 缺少必需的列\n"
+                        "   - 保留时间列：列名应包含'保留时间'、'RT'、'时间'\n"
+                        "   - 化合物名称列：列名应包含'正构烷烃'、'化合物'、'名称'\n\n"
+                        "3. 正构烷烃名称不匹配\n"
+                        "   - 化合物名称必须包含：正丙烷、正丁烷、正戊烷等\n\n"
+                        "建议：\n"
+                        "- 点击'调试参考峰库'按钮查看详细诊断信息\n"
+                        "- 参考《参考峰标准库格式说明》文档\n"
+                        "- 使用提供的示例文件作为模板")
+            
+            QMessageBox.warning(self, "自动选择失败", error_msg)
+            return
+        
+        print(f"Loaded {len(reference_peak_data)} reference peaks for auto-selection")
+        
+        # 按碳数排序参考峰数据，确保靠前的正构烷烃优先选择
+        reference_peak_data.sort(key=lambda x: x['carbon_number'])
+        
+        # 获取表格列索引
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        
+        # 找到保留时间列
+        retention_time_col = 1
+        adjusted_rt_col = None
+        
+        # 查找原始保留时间列（不包含"调整"的）
+        for i in range(df_columns_count):
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header and "调整" not in header:
+                retention_time_col = i
+                print(f"Using original retention time column at index {i}: '{header}'")
+                break
+        
+        # 清除现有的参考峰选择
+        self.selected_reference_peaks = {}
+        
+        # 收集所有样品数据的保留时间
+        sample_data = []
+        for row in range(self.results_table.rowCount()):
+            rt_cell = self.results_table.item(row, retention_time_col)
+            if rt_cell and rt_cell.text():
+                try:
+                    sample_rt = float(rt_cell.text())
+                    sample_data.append({
+                        'row': row,
+                        'rt': sample_rt
+                    })
+                    print(f"Sample Row {row+1}: RT = {sample_rt:.3f}")
+                except (ValueError, TypeError):
+                    continue
+        
+        print(f"Found {len(sample_data)} valid sample retention times")
+        if len(sample_data) > 0:
+            rt_range = [min(s['rt'] for s in sample_data), max(s['rt'] for s in sample_data)]
+            print(f"Sample RT range: {rt_range[0]:.3f} - {rt_range[1]:.3f} min")
+        
+        # 显示参考峰标准库数据
+        print(f"Reference peak library data:")
+        for ref_peak in reference_peak_data:
+            print(f"  {ref_peak['name']}: RT = {ref_peak['rt']:.3f}, Tolerance = ±{ref_peak['tolerance']:.3f}")
+        
+        # 记录已选择的参考峰，避免重复
+        selected_peaks = set()
+        selections = []  # 记录所有可能的选择
+        
+        # 为每个样品找到所有可能匹配的参考峰
+        total_matches = 0
+        for sample in sample_data:
+            sample_rt = sample['rt']
+            row = sample['row']
+            
+            print(f"\nChecking matches for Row {row+1} (RT={sample_rt:.3f}):")
+            
+            # 找到所有在误差范围内的参考峰
+            possible_matches = []
+            
+            for ref_peak in reference_peak_data:
+                ref_rt = ref_peak['rt']
+                tolerance = ref_peak['tolerance']
+                difference = abs(sample_rt - ref_rt)
+                
+                print(f"  {ref_peak['name']}: Ref RT={ref_rt:.3f}, Diff={difference:.3f}, Tolerance=±{tolerance:.3f}")
+                
+                # 检查是否在误差范围内
+                if difference <= tolerance:
+                    possible_matches.append({
+                        'peak': ref_peak,
+                        'difference': difference,
+                        'row': row,
+                        'sample_rt': sample_rt
+                    })
+                    print(f"    ✓ MATCH! Row {row+1} (RT={sample_rt:.3f}) matches {ref_peak['name']} (RT={ref_rt:.3f}, tolerance=±{tolerance:.3f}, diff={difference:.3f})")
+                else:
+                    print(f"    ✗ No match (difference {difference:.3f} > tolerance {tolerance:.3f})")
+            
+            if possible_matches:
+                total_matches += len(possible_matches)
+                # 按差值排序，优先选择最接近的
+                possible_matches.sort(key=lambda x: x['difference'])
+                selections.extend(possible_matches)
+            else:
+                print(f"    No matches found for Row {row+1}")
+        
+        print(f"\nTotal potential matches found: {total_matches}")
+        
+        if not selections:
+            print("No matches found between sample data and reference peaks")
+            print("Possible reasons:")
+            print("1. Retention time ranges don't overlap")
+            print("2. Tolerance values are too small")
+            print("3. Reference peak data is incorrect")
+            print("4. Sample data may need different reference library")
+            
+            # 显示详细的不匹配分析
+            print("\nDetailed mismatch analysis:")
+            if len(sample_data) > 0 and len(reference_peak_data) > 0:
+                min_sample_rt = min(s['rt'] for s in sample_data)
+                max_sample_rt = max(s['rt'] for s in sample_data)
+                min_ref_rt = min(r['rt'] for r in reference_peak_data)
+                max_ref_rt = max(r['rt'] for r in reference_peak_data)
+                
+                print(f"Sample RT range: {min_sample_rt:.3f} - {max_sample_rt:.3f}")
+                print(f"Reference RT range: {min_ref_rt:.3f} - {max_ref_rt:.3f}")
+                
+                if max_sample_rt < min_ref_rt:
+                    print("⚠️ All sample RTs are lower than reference RTs")
+                elif min_sample_rt > max_ref_rt:
+                    print("⚠️ All sample RTs are higher than reference RTs")
+                else:
+                    print("⚠️ Ranges overlap but tolerance values may be too strict")
+            
+            QMessageBox.warning(self, "自动选择结果", 
+                              "未能自动选择任何参考峰。\n\n可能的原因：\n"
+                              "1. 参考峰标准库的保留时间与样品数据不匹配\n"
+                              "2. 误差范围设置过小\n"
+                              "3. 需要使用不同的参考峰标准库\n\n"
+                              "建议：\n"
+                              "- 检查控制台输出的详细匹配信息\n"
+                              "- 确认参考峰标准库是否适用于当前样品\n"
+                              "- 考虑手动选择参考峰")
+            return
+        
+        # 按照优先级进行选择：
+        # 1. 先按参考峰的碳数排序（靠前的优先）
+        # 2. 然后按差值排序（最接近的优先）
+        selections.sort(key=lambda x: (x['peak']['carbon_number'], x['difference']))
+        
+        # 逐个处理选择，避免重复
+        final_selections = {}
+        
+        for selection in selections:
+            peak_name = selection['peak']['name']
+            row = selection['row']
+            
+            # 如果这个参考峰还没有被选择，且这一行还没有分配参考峰
+            if peak_name not in selected_peaks and row not in final_selections:
+                final_selections[row] = selection
+                selected_peaks.add(peak_name)
+        
+        # 应用最终选择
+        for row, selection in final_selections.items():
+            peak_name = selection['peak']['name']
+            
+            # 确保该行有下拉菜单组件
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key not in self.cell_widgets_created:
+                self.create_dropdown_for_cell(row, ref_peak_col)
+            
+            # 获取下拉菜单组件
+            cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+            if cell_widget:
+                dropdown = None
+                for child in cell_widget.children():
+                    if isinstance(child, TableCellDropdown):
+                        dropdown = child
+                        break
+                
+                if dropdown:
+                    # 设置选择
+                    dropdown.currentText = peak_name
+                    dropdown.currentData = peak_name
+                    dropdown.input.setText(peak_name)
+                    dropdown.previous_data = peak_name
+                    
+                    # 更新碳数
+                    carbon_cell = self.results_table.item(row, carbon_col)
+                    if carbon_cell:
+                        carbon_number = self.carbon_numbers.get(peak_name, "")
+                        carbon_cell.setText(str(carbon_number))
+                    
+                    # 记录选择
+                    self.selected_reference_peaks[peak_name] = row
+                    
+                    print(f"Auto-selected {peak_name} for row {row+1} (RT: {selection['sample_rt']:.3f}, Ref RT: {selection['peak']['rt']:.3f}, Diff: {selection['difference']:.3f})")
+        
+        # 更新所有下拉菜单的可用状态
+        for row in range(self.results_table.rowCount()):
+            cell_key = f"{row}:{ref_peak_col}"
+            if cell_key in self.cell_widgets_created:
+                cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+                if cell_widget:
+                    dropdown = None
+                    for child in cell_widget.children():
+                        if isinstance(child, TableCellDropdown):
+                            dropdown = child
+                            break
+                    
+                    if dropdown:
+                        # 更新可用/禁用状态
+                        for i in range(dropdown.listWidget.count()):
+                            item = dropdown.listWidget.item(i)
+                            peak = item.data(Qt.UserRole)
+                            if peak in self.selected_reference_peaks and self.selected_reference_peaks[peak] != row:
+                                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                                item.setData(Qt.UserRole + 1, False)
+                            else:
+                                item.setFlags(item.flags() | Qt.ItemIsEnabled)
+                                item.setData(Qt.UserRole + 1, True)
+        
+        # 更新计数和按钮状态
+        self.count_filled_reference_peaks()
+        
+        selected_count = len(selected_peaks)
+        if selected_count > 0:
+            # 按碳数排序显示选择的参考峰
+            sorted_peaks = sorted(selected_peaks, key=lambda x: self.carbon_numbers.get(x, 0))
+            QMessageBox.information(self, "自动选择完成", f"成功自动选择了 {selected_count} 个参考峰。\n\n{', '.join(sorted_peaks)}")
+        else:
+            QMessageBox.warning(self, "自动选择结果", "未能自动选择任何参考峰，请检查数据是否匹配。")
+
+    def auto_mark_completed_with_loading(self):
+        """自动执行标记完成操作，带加载效果"""
+        print("🤖 开始自动执行碳数计算...")
+        
+        # 显示加载覆盖层
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在自动计算碳数...")
+        self.loading_overlay.setVisible(True)
+        
+        # 启动加载动画
+        self.spinner_movie.start()
+        
+        # 延迟执行实际的计算，让用户看到加载效果
+        QTimer.singleShot(1500, self.perform_mark_completed)
+    
+    def auto_complete_analysis(self):
+        """自动完成完整的分析流程"""
+        print("\n=== 开始自动完成分析流程 ===")
+        
+        # 显示加载指示器
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在自动计算碳数和匹配化合物...")
+        self.loading_overlay.setVisible(True)
+        self.spinner_movie.start()
+        
+        # 延迟执行以确保UI更新
+        QTimer.singleShot(500, self.perform_auto_complete_analysis)
+    
+    def perform_auto_complete_analysis(self):
+        """执行自动完成分析的具体逻辑"""
+        try:
+            # 1. 自动标记完成（碳数计算）
+            print("步骤1: 执行碳数自动计算...")
+            self.perform_mark_completed()
+            
+            # 2. 延迟执行保留指数计算和化合物匹配
+            print("步骤2: 准备执行保留指数计算和化合物匹配...")
+            QTimer.singleShot(1000, self.auto_verification_and_matching)
+            
+        except Exception as e:
+            print(f"Error during auto complete analysis: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动分析错误", f"自动分析过程中发生错误：{str(e)}")
+    
+    def auto_verification_and_matching(self):
+        """自动执行核对完成和化合物匹配"""
+        try:
+            print("步骤3: 执行保留指数计算和化合物匹配...")
+            
+            # 调用共享计算方法
+            library_data, reference_data = self.calculate_retention_indices()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            # 创建最终的按钮组合
+            self.setup_final_buttons()
+            
+            print("✅ PONA分析已完成 - 参考峰自动选择、碳数自动计算、保留指数计算、化合物自动匹配")
+            
+        except Exception as e:
+            print(f"Error during auto verification and matching: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            QMessageBox.critical(self, "自动分析错误", f"保留指数计算和化合物匹配过程中发生错误：{str(e)}")
+    
+    def setup_final_buttons(self):
+        """设置最终的按钮组合"""
+        # 清除现有按钮
+        if hasattr(self, 'button_layout') and self.button_layout is not None:
+            while self.button_layout.count():
+                item = self.button_layout.takeAt(0)
+                if item.widget():
+                    widget = item.widget()
+                    widget.setParent(None)
+                    widget.deleteLater()
+        
+        # 重置按钮引用
+        self.verify_btn = None
+        self.readjust_btn = None
+        self.reajust_btn = None
+        self.complete_btn = None
+        
+        # 创建最终的按钮组合
+        # 1. "上一步"按钮
+        self.reajust_btn = QPushButton("重新调整")
+        self.reajust_btn.setFixedSize(200, 40)
+        self.reajust_btn.clicked.connect(self.restore_dropdowns)
+        self.reajust_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #e67e22;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #d35400;
+            }
+            QPushButton:pressed {
+                background-color: #c0392b;
+            }
+        """)
+        
+        # 2. "重新匹配"按钮
+        self.finished_btn = QPushButton("重新匹配")
+        self.finished_btn.setFixedSize(200, 40)
+        self.finished_btn.clicked.connect(self.rematch_compounds)
+        self.finished_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #bdc3c7;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #95a5a6;
+            }
+            QPushButton:pressed {
+                background-color: #7f8c8d;
+            }
+        """)
+        
+        # 3. "查看匹配情况"按钮
+        self.view_results_btn = QPushButton("查看匹配情况")
+        self.view_results_btn.setFixedSize(200, 40)
+        self.view_results_btn.clicked.connect(self.view_match_status)
+        self.view_results_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #3498db;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #2980b9;
+            }
+            QPushButton:pressed {
+                background-color: #1a5276;
+            }
+        """)
+        
+        # 4. "生成报告"按钮
+        self.generate_report_btn = QPushButton("生成报告")
+        self.generate_report_btn.setFixedSize(200, 40)
+        self.generate_report_btn.clicked.connect(self.generate_report)
+        self.generate_report_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #27ae60;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                font-size: 14px;
+                font-weight: normal;
+            }
+            QPushButton:hover {
+                background-color: #219653;
+            }
+            QPushButton:pressed {
+                background-color: #1e8449;
+            }
+        """)
+        
+        # 在布局中添加按钮并间隔
+        self.button_layout.addStretch()
+        self.button_layout.addWidget(self.reajust_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.finished_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.view_results_btn)
+        self.button_layout.addSpacing(20)
+        self.button_layout.addWidget(self.generate_report_btn)
+        self.button_layout.addStretch()
+
+    def restore_dropdowns(self):
+        """恢复下拉菜单以进行调整"""
+        # 设置loading标记，防止重复操作
+        self.is_loading_data = True
+        
+        # 显示加载覆盖层
+        self.loading_overlay.setGeometry(self.rect())
+        self.loading_overlay.raise_()
+        self.loading_label.setText("正在重置数据...")
+        self.loading_overlay.setVisible(True)
+        
+        # 启动加载动画
+        self.spinner_movie.start()
+        
+        # 清空下拉菜单池
+        self.dropdown_pool = []
+        
+        # 重置已创建标记
+        self.cell_widgets_created.clear()
+        
+        # 重置已选择的参考峰记录
+        self.selected_reference_peaks = {}
+        
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+        match_result_col = df_columns_count + 3
+        match_status_col = df_columns_count + 4
+        
+        # 收集选中的参考峰
+        for row in range(self.results_table.rowCount()):
+            if row in self.stored_dropdown_selections:
+                selection = self.stored_dropdown_selections[row]
+                if selection['data'] is not None:
+                    self.selected_reference_peaks[selection['data']] = row
+        
+        # 使用延时加载处理行，避免UI卡死
+        # 将恢复过程分为多个步骤
+        self.restore_batch_index = 0
+        self.restore_total_rows = self.results_table.rowCount()
+        self.restore_batch_size = 20  # 每批处理的行数
+        
+        # 启动批处理
+        QTimer.singleShot(100, self.process_restore_batch)
+    
+    def process_restore_batch(self):
+        """分批处理下拉菜单恢复"""
+        if not hasattr(self, 'restore_batch_index') or self.restore_batch_index >= self.restore_total_rows:
+            # 所有批次处理完成
+            self.complete_restore_process()
+            return
+        
+        df_columns_count = self.results_table.columnCount() - 5
+        ref_peak_col = df_columns_count
+        carbon_col = df_columns_count + 1
+        retention_index_col = df_columns_count + 2
+        match_result_col = df_columns_count + 3
+        match_status_col = df_columns_count + 4
+        
+        # 计算当前批次的范围
+        batch_start = self.restore_batch_index
+        batch_end = min(batch_start + self.restore_batch_size, self.restore_total_rows)
+        
+        # 处理当前批次的行
+        for row in range(batch_start, batch_end):
+            # 移除现有单元格内容
+            self.results_table.takeItem(row, ref_peak_col)
+            
+            # 创建下拉菜单
+            self.create_dropdown_for_cell(row, ref_peak_col)
+            
+            # 检查是否是参考峰行
+            is_reference_peak = row in self.stored_dropdown_selections and self.stored_dropdown_selections[row]['data'] is not None
+            
+            # 处理碳数列：只有参考峰行保留原始碳数，其他行全部清空
+            carbon_item = self.results_table.item(row, carbon_col)
+            if carbon_item:
+                if not is_reference_peak:
+                    carbon_item.setText("")
+            
+            # 清除保留指数列
+            retention_index_item = self.results_table.item(row, retention_index_col)
+            if retention_index_item:
+                retention_index_item.setText("")
+            
+            # 清除匹配结果列
+            if self.results_table.cellWidget(row, match_result_col):
+                self.results_table.removeCellWidget(row, match_result_col)
+                
+            empty_result = QTableWidgetItem("")
+            empty_result.setTextAlignment(Qt.AlignCenter)
+            self.results_table.setItem(row, match_result_col, empty_result)
+            
+            # 清除匹配状态列
+            match_status_item = self.results_table.item(row, match_status_col)
+            if match_status_item:
+                match_status_item.setText("")
+                match_status_item.setBackground(QBrush(QColor(0, 0, 0, 0)))  # 透明背景
+        
+        # 更新进度信息
+        progress_percent = int((batch_end / self.restore_total_rows) * 100)
+        self.loading_label.setText(f"正在重置数据... {progress_percent}%")
+        
+        # 更新批次索引
+        self.restore_batch_index = batch_end
+        
+        # 处理下一批
+        QTimer.singleShot(10, self.process_restore_batch)
+    
+    def complete_restore_process(self):
+        """完成恢复处理过程"""
+        # 清除现有按钮，重新创建完成按钮
+        if hasattr(self, 'button_layout') and self.button_layout is not None:
+            # 清除现有按钮
+            while self.button_layout.count():
+                item = self.button_layout.takeAt(0)
+                if item.widget():
+                    widget = item.widget()
+                    widget.setParent(None)
+                    widget.deleteLater()
+            
+            # 重置按钮引用
+            self.verify_btn = None
+            self.readjust_btn = None
+            self.reajust_btn = None
+            self.finished_btn = None
+            self.view_results_btn = None
+            self.generate_report_btn = None
+            self.auto_select_btn = None
+            self.debug_ref_lib_btn = None
+            
+            # 创建新的完成按钮
+            self.complete_btn = QPushButton("标记完成")
+            self.complete_btn.setFixedSize(200, 40)
+            self.complete_btn.clicked.connect(self.mark_as_completed)
+            self.complete_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #4990e2;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    font-size: 14px;
+                    font-weight: normal;
+                }
+                QPushButton:hover {
+                    background-color: #3a76d8;
+                }
+                QPushButton:pressed {
+                    background-color: #2a66c8;
+                }
+                QPushButton:disabled {
+                    background-color: #cccccc;
+                    color: #888888;
+                }
+            """)
+            
+            # 添加到布局
+            self.button_layout.addStretch()
+            self.button_layout.addWidget(self.complete_btn)
+            self.button_layout.addStretch()
+        
+        # 更新按钮状态
+        self.count_filled_reference_peaks()
+        self.update_complete_button_state()
+        
+        # 停止加载动画
+        self.spinner_movie.stop()
+        
+        # 隐藏加载覆盖层
+        self.loading_overlay.setVisible(False)
+        
+        # 清除 loading 标记
+        self.is_loading_data = False
+        
+        # 清除批处理相关属性
+        if hasattr(self, 'restore_batch_index'):
+            delattr(self, 'restore_batch_index')
+        if hasattr(self, 'restore_total_rows'):
+            delattr(self, 'restore_total_rows')
+        if hasattr(self, 'restore_batch_size'):
+            delattr(self, 'restore_batch_size')
 
