@@ -211,8 +211,24 @@ class AddLibraryDialog(QDialog):
             
             # Iterate through each row (starting from row 2 to skip header)
             for row_idx, row in enumerate(sheet.iter_rows(min_row=2), start=2):
-                # 1. Check peak number continuity
+                # Check if this is a completely empty row (all key cells are None or empty)
                 peak_value = row[peak_col_idx-1].value
+                en_name_value = row[en_name_col_idx-1].value
+                cn_name_value = row[cn_name_col_idx-1].value
+                rt_value = row[rt_col_idx-1].value
+                
+                # Skip completely empty rows
+                is_empty_row = (
+                    (peak_value is None or str(peak_value).strip() == "") and
+                    (en_name_value is None or str(en_name_value).strip() == "") and
+                    (cn_name_value is None or str(cn_name_value).strip() == "") and
+                    (rt_value is None or str(rt_value).strip() == "")
+                )
+                
+                if is_empty_row:
+                    continue  # Skip this empty row
+                
+                # 1. Check peak number continuity (only for non-empty rows)
                 if peak_value is not None:
                     try:
                         # Trim whitespace before converting to int
@@ -223,18 +239,15 @@ class AddLibraryDialog(QDialog):
                     except ValueError:
                         return False, f"第{row_idx}行，{self.PEAK_COL}列：峰序号必须为数字。"
                 
-                # 2. Check English name
-                en_name_value = row[en_name_col_idx-1].value
+                # 2. Check English name (only for non-empty rows)
                 if en_name_value is None or str(en_name_value).strip() == "":
                     return False, f"第{row_idx}行，{self.EN_NAME_COL}列：存在空白单元格，请检查。"
                 
-                # 3. Check Chinese name
-                cn_name_value = row[cn_name_col_idx-1].value
+                # 3. Check Chinese name (only for non-empty rows)
                 if cn_name_value is None or str(cn_name_value).strip() == "":
                     return False, f"第{row_idx}行，{self.CN_NAME_COL}列：存在空白单元格，请检查。"
                 
                 # 4 & 5. Collect Kovats and Linear values for sorting check
-                rt_value = row[rt_col_idx-1].value
                 kovats_value = row[kovats_col_idx-1].value
                 linear_value = row[linear_col_idx-1].value
                 
@@ -338,8 +351,8 @@ class AddLibraryDialog(QDialog):
                         if cell.value is not None:
                             max_col = max(max_col, cell.column)
 
-                if max_col != 20:
-                    MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 列数不符合要求 (20列)')
+                if max_col != 22:
+                    MessageDialog.error(self, '错误', f'Sheet "{sheet_name}" 列数不符合要求 (22列)')
                     return False
 
                 # Validate sheet contents
