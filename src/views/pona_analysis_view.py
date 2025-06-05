@@ -4043,51 +4043,104 @@ class PONAResultDialog(QDialog):
 
     def generate_report(self):
         """Generate a comprehensive report of PONA analysis results"""
-        # Count different status types for the report
-        df_columns_count = self.results_table.columnCount() - 5
-        match_status_col = df_columns_count + 4
-        
-        success_count = 0
-        completed_count = 0
-        questionable_count = 0
-        adjusted_count = 0
-        needs_adjustment_count = 0
-        error_count = 0
-        
-        for row in range(self.results_table.rowCount()):
-            status_cell = self.results_table.item(row, match_status_col)
-            if status_cell:
-                status_text = status_cell.text()
-                if status_text == "匹配成功":
-                    success_count += 1
-                elif status_text == "匹配完成":
-                    completed_count += 1
-                elif status_text == "匹配存疑":
-                    questionable_count += 1
-                elif status_text == "校正匹配成功":
-                    adjusted_count += 1
-                elif status_text == "需调整":
-                    needs_adjustment_count += 1
-                elif status_text == "错误":
-                    error_count += 1
-        
-        total_compounds = self.results_table.rowCount()
-        matched_compounds = success_count + completed_count + adjusted_count
-        match_rate = (matched_compounds / total_compounds) * 100 if total_compounds > 0 else 0
-        
-        # Show a message for now - in real implementation would generate and save a report file
-        report_message = (
-            f"PONA分析报告生成功能\n\n"
-            f"此功能将生成包含以下内容的详细报告:\n"
-            f"- 样品信息和分析参数\n"
-            f"- 匹配率统计: {match_rate:.1f}%\n"
-            f"- 峰面积及碳分布详情\n"
-            f"- 完整的匹配结果清单\n"
-            f"- 可视化图表\n\n"
-            f"报告将保存为Excel文件以便进一步分析和共享。"
-        )
-        
-        QMessageBox.information(self, "生成报告", report_message)
+        try:
+            # 导入报告生成器
+            from utils.pona_report_generator import PONAReportGenerator
+            
+            # 获取化合物标准库路径
+            library_file_path = None
+            if hasattr(self, 'parent') and self.parent():
+                parent_view = self.parent()
+                if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentData is not None:
+                    # 从化合物标准库获取文件路径
+                    if hasattr(parent_view, 'data_manager'):
+                        libraries = parent_view.data_manager.get_libraries()
+                        lib_index = parent_view.library_combo.currentData
+                        
+                        if 0 <= lib_index < len(libraries):
+                            library_file_path = libraries[lib_index].get('file_path')
+                    else:
+                        # 备用方案：使用DataManager的新实例
+                        from utils.data_manager import DataManager
+                        data_manager = DataManager()
+                        libraries = data_manager.get_libraries()
+                        lib_index = parent_view.library_combo.currentData
+                        
+                        if 0 <= lib_index < len(libraries):
+                            library_file_path = libraries[lib_index].get('file_path')
+            
+            # 如果没有找到化合物标准库，使用默认的石脑油标准库
+            if not library_file_path or not os.path.exists(library_file_path):
+                default_library_path = os.path.join("resources", "石脑油标准库V1.4.xlsx")
+                if os.path.exists(default_library_path):
+                    library_file_path = default_library_path
+                else:
+                    QMessageBox.warning(self, "生成报告", 
+                                      "未找到化合物标准库文件。\n\n"
+                                      "请确保：\n"
+                                      "1. 在主界面选择了化合物标准库\n"
+                                      "2. 标准库文件存在且可访问")
+                    return
+            
+            # 创建报告生成器
+            report_generator = PONAReportGenerator(self)
+            
+            # 连接信号
+            def show_progress(percentage, message):
+                if hasattr(self, 'loading_label'):
+                    self.loading_label.setText(f"{message} ({percentage}%)")
+            
+            def show_completed(file_path):
+                QMessageBox.information(self, "报告生成完成", 
+                                      f"PONA分析报告已成功生成！\n\n"
+                                      f"文件保存位置：\n{file_path}\n\n"
+                                      f"报告包含：\n"
+                                      f"• 完整的分析结果数据\n"
+                                      f"• 从标准库匹配的化合物详细信息\n"
+                                      f"• 汇总统计和分类统计\n"
+                                      f"• 可视化图表和报告信息")
+            
+            def show_error(error_message):
+                QMessageBox.critical(self, "报告生成失败", f"生成报告时发生错误：\n\n{error_message}")
+            
+            report_generator.progress_updated.connect(show_progress)
+            report_generator.report_completed.connect(show_completed)
+            report_generator.error_occurred.connect(show_error)
+            
+            # 显示加载指示器
+            if hasattr(self, 'loading_overlay'):
+                self.loading_overlay.setGeometry(self.rect())
+                self.loading_overlay.raise_()
+                self.loading_label.setText("正在生成PONA分析报告...")
+                self.loading_overlay.setVisible(True)
+                if hasattr(self, 'spinner_movie'):
+                    self.spinner_movie.start()
+            
+            # 生成报告
+            try:
+                report_path = report_generator.generate_report_from_table(
+                    self.results_table, 
+                    library_file_path
+                )
+                
+                if report_path:
+                    print(f"✅ PONA分析报告生成成功: {report_path}")
+                else:
+                    print("❌ 报告生成失败或被用户取消")
+                    
+            finally:
+                # 隐藏加载指示器
+                if hasattr(self, 'loading_overlay'):
+                    if hasattr(self, 'spinner_movie'):
+                        self.spinner_movie.stop()
+                    self.loading_overlay.setVisible(False)
+            
+        except Exception as e:
+            error_msg = f"生成报告时发生错误: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "报告生成错误", error_msg)
 
     def reload_dropdown_items(self, row):
         """重新加载下拉列表项，显示所有参考峰，但标记已被选择的为禁用状态"""
