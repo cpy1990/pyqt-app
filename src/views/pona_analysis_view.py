@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup)
+                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup, QFileDialog)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
@@ -4044,54 +4044,30 @@ class PONAResultDialog(QDialog):
     def generate_report(self):
         """Generate a comprehensive report of PONA analysis results"""
         try:
+            # 让用户选择Word报告的保存路径
+            from datetime import datetime
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            default_filename = f"PONA分析报告_{timestamp}.docx"
+            
+            word_output_path, _ = QFileDialog.getSaveFileName(
+                self,
+                "保存PONA分析报告",
+                default_filename,
+                "Word文档 (*.docx);;所有文件 (*)"
+            )
+            
+            # 如果用户取消了保存对话框，直接返回
+            if not word_output_path:
+                print("用户取消了报告保存")
+                return
+            
+            print(f"用户选择的保存路径: {word_output_path}")
+            
             # 导入报告生成器
             from utils.pona_report_generator import PONAReportGenerator
             
-            # 询问用户选择报告格式
-            format_dialog = QDialog(self)
-            format_dialog.setWindowTitle("选择报告格式")
-            format_dialog.setMinimumWidth(300)
-            
-            layout = QVBoxLayout()
-            
-            # 添加说明文本
-            description = QLabel("请选择报告格式:")
-            layout.addWidget(description)
-            
-            # 添加单选按钮
-            button_group = QButtonGroup(format_dialog)
-            
-            excel_radio = QRadioButton("Excel报表 (.xlsx)")
-            excel_radio.setChecked(True)  # 默认选择Excel
-            button_group.addButton(excel_radio, 1)
-            layout.addWidget(excel_radio)
-            
-            word_radio = QRadioButton("Word文档 (.docx)")
-            button_group.addButton(word_radio, 2)
-            layout.addWidget(word_radio)
-            
-            # 添加描述
-            excel_desc = QLabel("• Excel报表包含完整的数据和统计信息，适合数据分析")
-            excel_desc.setStyleSheet("color: #666; margin-left: 20px;")
-            layout.addWidget(excel_desc)
-            
-            word_desc = QLabel("• Word文档基于模板生成，格式规范，适合正式报告提交")
-            word_desc.setStyleSheet("color: #666; margin-left: 20px;")
-            layout.addWidget(word_desc)
-            
-            # 添加确认按钮
-            confirm_button = QPushButton("确定")
-            confirm_button.clicked.connect(format_dialog.accept)
-            layout.addWidget(confirm_button)
-            
-            format_dialog.setLayout(layout)
-            
-            # 显示对话框并获取用户选择
-            if format_dialog.exec_() != QDialog.Accepted:
-                return  # 用户取消了选择
-                
-            # 确定报告类型
-            report_type = "excel" if button_group.checkedId() == 1 else "word"
+            # 默认生成Word报告和Excel调试文件
+            report_type = "word_with_debug"
             
             # 获取化合物标准库路径
             library_file_path = None
@@ -4147,14 +4123,30 @@ class PONAResultDialog(QDialog):
                     self.loading_label.setText(f"{message} ({percentage}%)")
             
             def show_completed(file_path):
-                report_type_text = "Word文档" if report_type == "word" else "Excel报表"
-                QMessageBox.information(self, "报告生成完成", 
-                                      f"PONA分析{report_type_text}已成功生成！\n\n"
-                                      f"文件保存位置：\n{file_path}\n\n"
-                                      f"报告包含：\n"
-                                      f"• 完整的分析结果数据\n"
-                                      f"• 从标准库匹配的化合物详细信息\n"
-                                      f"• 汇总统计和分类统计")
+                # file_path是元组 (Word路径, Excel路径)
+                if isinstance(file_path, tuple) and len(file_path) == 2:
+                    word_path, excel_path = file_path
+                    if word_path and excel_path:
+                        QMessageBox.information(self, "报告生成完成", 
+                                              f"PONA分析报告已成功生成！\n\n"
+                                              f"Word报告：\n{word_path}\n\n"
+                                              f"Excel调试文件：\n{excel_path}\n\n"
+                                              f"报告包含：\n"
+                                              f"• Word正式报告（基于模板格式）\n"
+                                              f"• Excel调试文件（完整数据和统计）\n"
+                                              f"• 从标准库匹配的化合物详细信息")
+                    elif word_path:
+                        QMessageBox.information(self, "报告生成完成", 
+                                              f"Word报告已成功生成！\n\n"
+                                              f"文件保存位置：\n{word_path}\n\n"
+                                              f"注意：Excel调试文件生成失败")
+                    else:
+                        QMessageBox.warning(self, "报告生成失败", "Word报告和Excel调试文件都生成失败")
+                else:
+                    # 兼容单个文件路径的情况
+                    QMessageBox.information(self, "报告生成完成", 
+                                          f"PONA分析报告已成功生成！\n\n"
+                                          f"文件保存位置：\n{file_path}")
             
             def show_error(error_message):
                 QMessageBox.critical(self, "报告生成失败", f"生成报告时发生错误：\n\n{error_message}")
@@ -4167,37 +4159,64 @@ class PONAResultDialog(QDialog):
             if hasattr(self, 'loading_overlay'):
                 self.loading_overlay.setGeometry(self.rect())
                 self.loading_overlay.raise_()
-                self.loading_label.setText(f"正在生成PONA分析{'Word文档' if report_type == 'word' else 'Excel报表'}...")
+                self.loading_label.setText("正在生成PONA分析Word报告和Excel调试文件...")
                 self.loading_overlay.setVisible(True)
                 if hasattr(self, 'spinner_movie'):
                     self.spinner_movie.start()
             
-            # 生成报告
-            try:
-                report_path = report_generator.generate_report_from_table(
-                    self.results_table, 
-                    library_file_path,
-                    report_type=report_type
-                )
-                
-                if report_path:
-                    print(f"✅ PONA分析{'Word' if report_type == 'word' else 'Excel'}报告生成成功: {report_path}")
-                else:
-                    print("❌ 报告生成失败或被用户取消")
+            # 使用QTimer异步执行报告生成，确保进度显示正常
+            def generate_report_async():
+                try:
+                    # 使用调试功能方法生成Word报告和Excel调试文件，传递用户选择的路径
+                    report_path = report_generator.generate_report_from_table_with_debug(
+                        self.results_table, 
+                        library_file_path,
+                        word_output_path  # 传递用户选择的Word报告路径
+                    )
                     
-            finally:
-                # 隐藏加载指示器
-                if hasattr(self, 'loading_overlay'):
-                    if hasattr(self, 'spinner_movie'):
-                        self.spinner_movie.stop()
-                    self.loading_overlay.setVisible(False)
+                    if report_path and isinstance(report_path, tuple) and len(report_path) == 2:
+                        word_path, excel_path = report_path
+                        if word_path and excel_path:
+                            print(f"✅ PONA分析Word报告生成成功: {word_path}")
+                            print(f"✅ PONA分析Excel调试文件生成成功: {excel_path}")
+                        elif word_path:
+                            print(f"✅ PONA分析Word报告生成成功: {word_path}")
+                            print("❌ Excel调试文件生成失败")
+                        else:
+                            print("❌ Word报告和Excel调试文件都生成失败")
+                    else:
+                        print("❌ 报告生成失败或被用户取消")
+                        
+                except Exception as e:
+                    error_msg = f"生成报告时发生错误: {str(e)}"
+                    print(error_msg)
+                    import traceback
+                    traceback.print_exc()
+                    # 发送错误信号
+                    report_generator.error_occurred.emit(error_msg)
+                finally:
+                    # 隐藏加载指示器
+                    if hasattr(self, 'loading_overlay'):
+                        if hasattr(self, 'spinner_movie'):
+                            self.spinner_movie.stop()
+                        self.loading_overlay.setVisible(False)
+            
+            # 使用QTimer延迟执行，让UI有时间更新
+            from PyQt5.QtCore import QTimer
+            QTimer.singleShot(100, generate_report_async)
             
         except Exception as e:
-            error_msg = f"生成报告时发生错误: {str(e)}"
+            error_msg = f"初始化报告生成器时发生错误: {str(e)}"
             print(error_msg)
             import traceback
             traceback.print_exc()
             QMessageBox.critical(self, "报告生成错误", error_msg)
+            
+            # 隐藏加载指示器
+            if hasattr(self, 'loading_overlay'):
+                if hasattr(self, 'spinner_movie'):
+                    self.spinner_movie.stop()
+                self.loading_overlay.setVisible(False)
 
     def reload_dropdown_items(self, row):
         """重新加载下拉列表项，显示所有参考峰，但标记已被选择的为禁用状态"""
