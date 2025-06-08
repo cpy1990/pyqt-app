@@ -878,12 +878,13 @@ class PONAReportGenerator(QObject):
 
         return report_info
 
-    def generate_word_report(self, output_path=None):
+    def generate_word_report(self, output_path=None, emit_signal=True):
         """
         基于Word模板生成PONA分析报告文档
         
         Args:
             output_path (str, optional): 输出文件路径，如果为None则弹出保存对话框
+            emit_signal (bool): 是否发送完成信号，默认为True
             
         Returns:
             str: 生成的报告文件路径，失败时返回None
@@ -967,6 +968,7 @@ class PONAReportGenerator(QObject):
                     # 更详细地检查表格内容，查找关键词来确定表格类型
                     is_sample_info_table = False
                     is_data_table = False
+                    is_signature_table = False
 
                     # 查找表格中的关键词来确定表格类型
                     for row in table.rows:
@@ -978,11 +980,18 @@ class PONAReportGenerator(QObject):
                             if "峰号" in cell_text or "保留时间" in cell_text or "面积百分比" in cell_text:
                                 is_data_table = True
                                 break
+                            if "签发" in cell_text or "Signatures" in cell_text or ("分析员" in cell_text and "批准人" in cell_text):
+                                is_signature_table = True
+                                break
 
                     # 处理基本信息表格
                     if is_sample_info_table or "基本信息" in first_cell_text or "样品信息" in first_cell_text:
                         logger.info(f"表格 {i + 1} 识别为基本信息表格，填充样品信息")
                         self._populate_sample_info_table(table, sample_info)
+                    # 处理报告签发信息表格
+                    elif is_signature_table or "签发" in first_cell_text or "Signatures" in first_cell_text:
+                        logger.info(f"表格 {i + 1} 识别为报告签发信息表格，填充分析日期")
+                        self._populate_signature_table(table)
                     # 处理数据表格
                     elif is_data_table or len(table.rows) > 1 and len(table.columns) > 3:
                         logger.info(f"表格 {i + 1} 识别为数据表格，开始填充数据")
@@ -1034,8 +1043,9 @@ class PONAReportGenerator(QObject):
                 raise
 
             logger.info(f"PONA Word分析报告生成成功: {output_path}")
-            self.progress_updated.emit(100, "Word报告生成完成")
-            self.report_completed.emit(output_path)
+            if emit_signal:
+                self.progress_updated.emit(100, "Word报告生成完成")
+                self.report_completed.emit(output_path)
 
             return output_path
 
@@ -1148,6 +1158,62 @@ class PONAReportGenerator(QObject):
             logger.error(f"获取样品信息失败: {str(e)}")
 
         return sample_info
+
+    def _populate_signature_table(self, table):
+        """
+        填充报告签发信息表格
+        
+        Args:
+            table: Word文档中的表格对象
+        """
+        try:
+            logger.info("开始填充报告签发信息表格")
+            
+            # 获取当前日期
+            current_date = datetime.now().strftime("%Y/%m/%d")
+            
+            # 打印表格结构，帮助调试
+            logger.info("报告签发信息表格结构分析:")
+            for i, row in enumerate(table.rows):
+                row_cells = []
+                for j, cell in enumerate(row.cells):
+                    row_cells.append(f"[{j}]{cell.text}")
+                logger.info(f"行 {i}: {' | '.join(row_cells)}")
+
+            # 查找"分析日期"单元格并填充当前日期
+            for i, row in enumerate(table.rows):
+                for j, cell in enumerate(row.cells):
+                    cell_text = cell.text.strip()
+                    
+                    # 查找包含"分析日期"的单元格
+                    if "分析日期" in cell_text:
+                        logger.info(f"找到分析日期单元格: 行{i}, 列{j}, 内容: '{cell_text}'")
+                        
+                        # 尝试在右侧单元格填充日期
+                        if j + 1 < len(row.cells):
+                            target_cell = row.cells[j + 1]
+                            # 清空单元格内容
+                            for paragraph in target_cell.paragraphs:
+                                paragraph.clear()
+                            # 添加当前日期
+                            target_cell.paragraphs[0].add_run(current_date)
+                            logger.info(f"已在右侧单元格填充分析日期: {current_date}")
+                        else:
+                            # 如果右侧没有单元格，尝试在同一单元格中替换或添加日期
+                            # 清空单元格内容
+                            for paragraph in cell.paragraphs:
+                                paragraph.clear()
+                            # 重新添加标签和日期
+                            cell.paragraphs[0].add_run(f"分析日期: {current_date}")
+                            logger.info(f"已在同一单元格填充分析日期: {current_date}")
+                        
+                        break
+            
+            logger.info("报告签发信息表格填充完成")
+            
+        except Exception as e:
+            logger.error(f"填充报告签发信息表格失败: {str(e)}")
+            # 继续处理，不中断报告生成过程
 
     def _populate_sample_info_table(self, table, sample_info):
         """
@@ -1271,6 +1337,11 @@ class PONAReportGenerator(QObject):
                 if len(row) >= 2:  # 确保至少有两个元素（项目名和数值）
                     summary_data[row[0]] = row[1]  # 使用项目名作为键，数值作为值
 
+        # 计算新的统计数据
+        compound_count = self._calculate_compound_count()
+        successful_identification_count = self._calculate_successful_identification_count()
+        peak_area_percentage = self._calculate_peak_area_percentage()
+
         # 常见占位符
         placeholders = {
             "{报告日期}": datetime.now().strftime("%Y年%m月%d日"),
@@ -1283,6 +1354,10 @@ class PONAReportGenerator(QObject):
             "{氧含量}": str(summary_data.get('氧（有效行）', '0')),
             "{硫含量}": str(summary_data.get('硫（有效行）', '0')),
             "{氮含量}": str(summary_data.get('氮（有效行）', '0')),
+            # 新增的占位符
+            "#单体化合物个数#": str(compound_count),
+            "#成功定性个数#": str(successful_identification_count),
+            "#峰面积百分比#": f"{peak_area_percentage:.2f}",
         }
 
         # 检查是否有占位符
@@ -1295,6 +1370,121 @@ class PONAReportGenerator(QObject):
         # 如果有占位符，更新段落文本
         if has_placeholders:
             paragraph.text = text
+
+    def _calculate_compound_count(self):
+        """
+        计算单体化合物个数：保留时间 (min) 不为空的总行数
+        
+        Returns:
+            int: 单体化合物个数
+        """
+        try:
+            if self.analysis_results is None:
+                return 0
+            
+            retention_time_col = '保留时间 (min)'
+            if retention_time_col not in self.analysis_results.columns:
+                logger.warning(f"未找到列: {retention_time_col}")
+                return 0
+            
+            # 计算保留时间不为空的行数
+            count = 0
+            for _, row in self.analysis_results.iterrows():
+                retention_time = str(row.get(retention_time_col, '')).strip()
+                if retention_time and retention_time != 'nan' and retention_time != '':
+                    try:
+                        # 尝试转换为数字，确保是有效的保留时间
+                        float(retention_time)
+                        count += 1
+                    except (ValueError, TypeError):
+                        continue
+            
+            logger.info(f"计算单体化合物个数: {count}")
+            return count
+            
+        except Exception as e:
+            logger.error(f"计算单体化合物个数时发生错误: {str(e)}")
+            return 0
+
+    def _calculate_successful_identification_count(self):
+        """
+        计算成功定性个数：匹配状态是"参考峰"或者"匹配成功"的总行数
+        
+        Returns:
+            int: 成功定性个数
+        """
+        try:
+            if self.analysis_results is None:
+                return 0
+            
+            match_status_col = '匹配状态'
+            if match_status_col not in self.analysis_results.columns:
+                logger.warning(f"未找到列: {match_status_col}")
+                return 0
+            
+            # 计算匹配状态为"参考峰"或"匹配成功"的行数
+            count = 0
+            successful_statuses = ['参考峰', '匹配成功']
+            
+            for _, row in self.analysis_results.iterrows():
+                match_status = str(row.get(match_status_col, '')).strip()
+                if match_status in successful_statuses:
+                    count += 1
+            
+            logger.info(f"计算成功定性个数: {count}")
+            return count
+            
+        except Exception as e:
+            logger.error(f"计算成功定性个数时发生错误: {str(e)}")
+            return 0
+
+    def _calculate_peak_area_percentage(self):
+        """
+        计算峰面积百分比：匹配状态是"参考峰"或者"匹配成功"的峰面积总和除以所有峰面积总和
+        
+        Returns:
+            float: 峰面积百分比
+        """
+        try:
+            if self.analysis_results is None:
+                return 0.0
+            
+            match_status_col = '匹配状态'
+            peak_area_col = '峰面积 (signal*min)'
+            
+            if match_status_col not in self.analysis_results.columns:
+                logger.warning(f"未找到列: {match_status_col}")
+                return 0.0
+            
+            if peak_area_col not in self.analysis_results.columns:
+                logger.warning(f"未找到列: {peak_area_col}")
+                return 0.0
+            
+            # 计算总峰面积和成功匹配的峰面积
+            total_peak_area = 0.0
+            successful_peak_area = 0.0
+            successful_statuses = ['参考峰', '匹配成功']
+            
+            for _, row in self.analysis_results.iterrows():
+                peak_area = self._safe_float(row.get(peak_area_col, 0))
+                total_peak_area += peak_area
+                
+                match_status = str(row.get(match_status_col, '')).strip()
+                if match_status in successful_statuses:
+                    successful_peak_area += peak_area
+            
+            # 计算百分比
+            if total_peak_area > 0:
+                percentage = (successful_peak_area / total_peak_area) * 100
+            else:
+                percentage = 0.0
+            
+            logger.info(f"计算峰面积百分比: 成功匹配峰面积={successful_peak_area:.4f}, 总峰面积={total_peak_area:.4f}, 百分比={percentage:.2f}%")
+            return percentage
+            
+        except Exception as e:
+            logger.error(f"计算峰面积百分比时发生错误: {str(e)}")
+            return 0.0
 
     def _populate_data_table(self, table):
         """
@@ -2013,8 +2203,8 @@ class PONAReportGenerator(QObject):
             tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
         """
         try:
-            # 生成Word报告
-            word_path = self.generate_word_report(output_path)
+            # 生成Word报告（不发送信号，避免重复弹框）
+            word_path = self.generate_word_report(output_path, emit_signal=False)
             if not word_path:
                 return None, None
 
