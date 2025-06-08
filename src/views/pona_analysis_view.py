@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                             QDialog, QInputDialog, QProgressBar)
+                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
@@ -4047,8 +4047,55 @@ class PONAResultDialog(QDialog):
             # 导入报告生成器
             from utils.pona_report_generator import PONAReportGenerator
             
+            # 询问用户选择报告格式
+            format_dialog = QDialog(self)
+            format_dialog.setWindowTitle("选择报告格式")
+            format_dialog.setMinimumWidth(300)
+            
+            layout = QVBoxLayout()
+            
+            # 添加说明文本
+            description = QLabel("请选择报告格式:")
+            layout.addWidget(description)
+            
+            # 添加单选按钮
+            button_group = QButtonGroup(format_dialog)
+            
+            excel_radio = QRadioButton("Excel报表 (.xlsx)")
+            excel_radio.setChecked(True)  # 默认选择Excel
+            button_group.addButton(excel_radio, 1)
+            layout.addWidget(excel_radio)
+            
+            word_radio = QRadioButton("Word文档 (.docx)")
+            button_group.addButton(word_radio, 2)
+            layout.addWidget(word_radio)
+            
+            # 添加描述
+            excel_desc = QLabel("• Excel报表包含完整的数据和统计信息，适合数据分析")
+            excel_desc.setStyleSheet("color: #666; margin-left: 20px;")
+            layout.addWidget(excel_desc)
+            
+            word_desc = QLabel("• Word文档基于模板生成，格式规范，适合正式报告提交")
+            word_desc.setStyleSheet("color: #666; margin-left: 20px;")
+            layout.addWidget(word_desc)
+            
+            # 添加确认按钮
+            confirm_button = QPushButton("确定")
+            confirm_button.clicked.connect(format_dialog.accept)
+            layout.addWidget(confirm_button)
+            
+            format_dialog.setLayout(layout)
+            
+            # 显示对话框并获取用户选择
+            if format_dialog.exec_() != QDialog.Accepted:
+                return  # 用户取消了选择
+                
+            # 确定报告类型
+            report_type = "excel" if button_group.checkedId() == 1 else "word"
+            
             # 获取化合物标准库路径
             library_file_path = None
+            sample_id = None
             if hasattr(self, 'parent') and self.parent():
                 parent_view = self.parent()
                 if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentData is not None:
@@ -4068,6 +4115,11 @@ class PONAResultDialog(QDialog):
                         
                         if 0 <= lib_index < len(libraries):
                             library_file_path = libraries[lib_index].get('file_path')
+                
+                # 获取当前样品ID
+                if hasattr(parent_view, 'sample_combo') and parent_view.sample_combo.currentData is not None:
+                    sample_id = parent_view.sample_combo.currentData
+                    print(f"当前选中的样品ID: {sample_id}")
             
             # 如果没有找到化合物标准库，使用默认的石脑油标准库
             if not library_file_path or not os.path.exists(library_file_path):
@@ -4085,20 +4137,24 @@ class PONAResultDialog(QDialog):
             # 创建报告生成器
             report_generator = PONAReportGenerator(self)
             
+            # 设置当前样品ID
+            if sample_id is not None:
+                report_generator.current_sample_id = sample_id
+            
             # 连接信号
             def show_progress(percentage, message):
                 if hasattr(self, 'loading_label'):
                     self.loading_label.setText(f"{message} ({percentage}%)")
             
             def show_completed(file_path):
+                report_type_text = "Word文档" if report_type == "word" else "Excel报表"
                 QMessageBox.information(self, "报告生成完成", 
-                                      f"PONA分析报告已成功生成！\n\n"
+                                      f"PONA分析{report_type_text}已成功生成！\n\n"
                                       f"文件保存位置：\n{file_path}\n\n"
                                       f"报告包含：\n"
                                       f"• 完整的分析结果数据\n"
                                       f"• 从标准库匹配的化合物详细信息\n"
-                                      f"• 汇总统计和分类统计\n"
-                                      f"• 可视化图表和报告信息")
+                                      f"• 汇总统计和分类统计")
             
             def show_error(error_message):
                 QMessageBox.critical(self, "报告生成失败", f"生成报告时发生错误：\n\n{error_message}")
@@ -4111,7 +4167,7 @@ class PONAResultDialog(QDialog):
             if hasattr(self, 'loading_overlay'):
                 self.loading_overlay.setGeometry(self.rect())
                 self.loading_overlay.raise_()
-                self.loading_label.setText("正在生成PONA分析报告...")
+                self.loading_label.setText(f"正在生成PONA分析{'Word文档' if report_type == 'word' else 'Excel报表'}...")
                 self.loading_overlay.setVisible(True)
                 if hasattr(self, 'spinner_movie'):
                     self.spinner_movie.start()
@@ -4120,11 +4176,12 @@ class PONAResultDialog(QDialog):
             try:
                 report_path = report_generator.generate_report_from_table(
                     self.results_table, 
-                    library_file_path
+                    library_file_path,
+                    report_type=report_type
                 )
                 
                 if report_path:
-                    print(f"✅ PONA分析报告生成成功: {report_path}")
+                    print(f"✅ PONA分析{'Word' if report_type == 'word' else 'Excel'}报告生成成功: {report_path}")
                 else:
                     print("❌ 报告生成失败或被用户取消")
                     
