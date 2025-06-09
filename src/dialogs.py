@@ -1,10 +1,14 @@
 import traceback
 
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-                             QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout)
-from PyQt5.QtCore import Qt, QDateTime
+                             QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout,
+                             QComboBox, QDateEdit, QTimeEdit, QScrollArea, QFrame, QListWidget, QApplication,
+                             QListWidgetItem)
+from PyQt5.QtCore import Qt, QDateTime, pyqtSignal, QPoint, QRect
 import os
 import openpyxl
+
+
 
 
 class AddLibraryDialog(QDialog):
@@ -602,10 +606,10 @@ class SampleInfoDialog(QDialog):
         
     def initUI(self):
         self.setWindowTitle('样品信息填写')
-        self.setFixedSize(700, 620)
+        self.setFixedSize(900, 700)  # 调整对话框尺寸
         self.setStyleSheet("""
             QDialog {
-                background-color: #f8f9fa;
+                background-color: white;
                 border-radius: 5px;
             }
             QLabel {
@@ -646,26 +650,59 @@ class SampleInfoDialog(QDialog):
                 background-color: #dee2e6;
             }
             QLineEdit {
-                border: 1px solid #ddd;
+                border: 1px solid #dcdfe6;
                 border-radius: 4px;
-                padding: 3px 8px;
+                padding: 5px 10px;
                 background-color: white;
-                font-size: 14px;
-                min-height: 22px;
+                font-size: 13px;
+                color: #333333;
+                min-height: 16px;
+            }
+            QLineEdit:hover {
+                border-color: #c0c4cc;
+            }
+            QLineEdit:focus {
+                border: 1px solid #409eff;
+            }
+
+            QDateEdit, QTimeEdit {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                color: #333333;
+                min-height: 16px;
+            }
+            QDateEdit:hover, QTimeEdit:hover {
+                border-color: #c0c4cc;
+            }
+            QDateEdit:focus, QTimeEdit:focus {
+                border: 1px solid #409eff;
+            }
+            QDateEdit::drop-down, QTimeEdit::drop-down {
+                width: 0px;
+                border: none;
+            }
+            QDateEdit::down-arrow, QTimeEdit::down-arrow {
+                image: none;
+                width: 0;
+                height: 0;
+                border: none;
             }
             QWidget {
-                background-color: #f8f9fa;
+                background-color: white;
             }
         """)
         
         # 主布局
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(30, 15, 30, 20)  # 增加上边距
-        main_layout.setSpacing(0)
+        main_layout.setContentsMargins(30, 15, 30, 20)
+        main_layout.setSpacing(10)
         
         # 文件选择区域
         file_container = QWidget()
-        file_container.setFixedHeight(32)  # 略微增加高度
+        file_container.setFixedHeight(32)
         file_layout = QHBoxLayout(file_container)
         file_layout.setContentsMargins(0, 0, 0, 0)
         file_layout.setSpacing(5)
@@ -682,85 +719,167 @@ class SampleInfoDialog(QDialog):
         
         # 指示文本
         instruction_container = QWidget()
-        instruction_container.setFixedHeight(24)  # 增加高度
+        instruction_container.setFixedHeight(24)
         instruction_layout = QHBoxLayout(instruction_container)
         instruction_layout.setContentsMargins(0, 0, 0, 0)
         
-        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填（有效范围：8.000～12.000）')
-        tip_label.setStyleSheet("color: #666666; font-size: 13px;")
+        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填（有效范围：5.000～12.000）')
+        tip_label.setStyleSheet("color: #909399; font-size: 12px;")
         instruction_layout.addWidget(tip_label)
         
         main_layout.addWidget(instruction_container)
         
-        # 表单区域
+        # 创建滚动区域来容纳表单
+        from PyQt5.QtWidgets import QScrollArea
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll_area.setStyleSheet("""
+            QScrollArea {
+                border: none;
+                background-color: white;
+            }
+            QScrollBar:vertical {
+                background: #f0f0f0;
+                width: 8px;
+                border-radius: 4px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background: #c0c0c0;
+                border-radius: 4px;
+                min-height: 30px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background: #a0a0a0;
+            }
+            QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        """)
+        
+        # 表单容器
         form_container = QWidget()
         form_layout = QVBoxLayout(form_container)
-        form_layout.setContentsMargins(0, 0, 0, 0)
-        form_layout.setSpacing(15)  # 增加表单行之间的间距
+        form_layout.setContentsMargins(10, 10, 10, 20)
+        form_layout.setSpacing(10)
         
-        # 表单行 1
+        # 第一行: 样品名称, 样品类型
         row1 = QWidget()
         row1_layout = QHBoxLayout(row1)
-        row1_layout.setContentsMargins(0, 0, 5, 5)
+        row1_layout.setContentsMargins(0, 0, 0, 0)
         row1_layout.setSpacing(20)
-        self.add_form_field(row1_layout, "样品名称:", "sample_name")
-        self.add_form_field(row1_layout, "分析仪器:", "instrument")
+        self.add_text_field(row1_layout, "样品名称:", "sample_name", required=True)
+        self.add_combo_field(row1_layout, "样品类型:", "sample_type", 
+                           ["", "石脑油", "粗油", "标样", "中间馏分"])
         form_layout.addWidget(row1)
         
-        # 表单行 2
+        # 第二行: 接收日期, 送样人
         row2 = QWidget()
         row2_layout = QHBoxLayout(row2)
-        row2_layout.setContentsMargins(0, 0, 5, 5)
+        row2_layout.setContentsMargins(0, 0, 0, 0)
         row2_layout.setSpacing(20)
-        self.add_form_field(row2_layout, "样品类型:", "sample_type")
-        self.add_form_field(row2_layout, "测试方法/标准:", "test_method")
+        self.add_date_field(row2_layout, "接收日期:", "receive_date")
+        self.add_text_field(row2_layout, "送样人:", "submitter")
         form_layout.addWidget(row2)
         
-        # 表单行 3
+        # 第三行: 送样单位, 进样日期
         row3 = QWidget()
         row3_layout = QHBoxLayout(row3)
-        row3_layout.setContentsMargins(0, 0, 5, 5)
+        row3_layout.setContentsMargins(0, 0, 0, 0)
         row3_layout.setSpacing(20)
-        self.add_form_field(row3_layout, "送样单位:", "submitting_unit")
-        self.add_form_field(row3_layout, "进样量:", "injection_volume")
+        self.add_text_field(row3_layout, "送样单位:", "submitting_unit")
+        self.add_date_field(row3_layout, "进样日期:", "injection_date")
         form_layout.addWidget(row3)
         
-        # 表单行 4
+        # 第四行: 进样时间, 数据文件
         row4 = QWidget()
         row4_layout = QHBoxLayout(row4)
-        row4_layout.setContentsMargins(0, 0, 5, 5)
+        row4_layout.setContentsMargins(0, 0, 0, 0)
         row4_layout.setSpacing(20)
-        self.add_form_field(row4_layout, "送样人:", "submitter")
-        self.add_form_field(row4_layout, "色谱柱:", "column")
+        self.add_time_field(row4_layout, "进样时间:", "injection_time")
+        self.add_readonly_field(row4_layout, "数据文件:", "data_file")
         form_layout.addWidget(row4)
         
-        # 表单行 5
+        # 第五行: 分析仪器, 测试方法/标准
         row5 = QWidget()
         row5_layout = QHBoxLayout(row5)
-        row5_layout.setContentsMargins(0, 0, 5, 5)
+        row5_layout.setContentsMargins(0, 0, 0, 0)
         row5_layout.setSpacing(20)
-        self.add_form_field(row5_layout, "检测器:", "detector")
-        self.add_form_field(row5_layout, "载气:", "carrier_gas")
+        self.add_combo_field(row5_layout, "分析仪器:", "instrument", 
+                           ["", "GC-MS", "GC-FID"])
+        self.add_text_field(row5_layout, "测试方法/标准:", "test_method")
         form_layout.addWidget(row5)
         
-        # 表单行 6
-        # ow6 = QWidget()
+        # 第六行: 进样量, 色谱柱
         row6 = QWidget()
         row6_layout = QHBoxLayout(row6)
-        row6_layout.setContentsMargins(0, 0, 5, 5)
+        row6_layout.setContentsMargins(0, 0, 0, 0)
         row6_layout.setSpacing(20)
-        self.add_form_field(row6_layout, "甲烷出峰时间(8.000～12.000):", "methane_time", True)
-        self.add_form_field(row6_layout, "色谱处理软件:", "chroma_software")
+        self.add_text_field(row6_layout, "进样量:", "injection_volume")
+        self.add_combo_field(row6_layout, "色谱柱:", "column", 
+                           ["", "Agilent L100 m, D0.20 mm, F0.5 μm, PONA 柱", 
+                            "Agilent L100 m, D0.25 mm, F0.5 μm, PONA 柱",
+                            "Agilent L50 m, D0.20 mm, F0.5 μm, PONA 柱",
+                            "Agilent L50 m, D0.25 mm, F0.5 μm, PONA 柱"])
         form_layout.addWidget(row6)
         
-        main_layout.addWidget(form_container)
-        main_layout.addStretch(1)
+        # 第七行: 检测器, 载气
+        row7 = QWidget()
+        row7_layout = QHBoxLayout(row7)
+        row7_layout.setContentsMargins(0, 0, 0, 0)
+        row7_layout.setSpacing(20)
+        self.add_combo_field(row7_layout, "检测器:", "detector", 
+                           ["", "GC8890 - MS5977", "GC2030 - FID", "GC8890"])
+        self.add_combo_field(row7_layout, "载气:", "carrier_gas", 
+                           ["", "氮气", "氦气"])
+        form_layout.addWidget(row7)
+        
+        # 第八行: 甲烷出峰时间, 色谱处理软件
+        row8 = QWidget()
+        row8_layout = QHBoxLayout(row8)
+        row8_layout.setContentsMargins(0, 0, 0, 0)
+        row8_layout.setSpacing(20)
+        self.add_text_field(row8_layout, "甲烷出峰时间(5.000～12.000):", "methane_time", required=True)
+        self.add_combo_field(row8_layout, "色谱处理软件:", "chroma_software", 
+                           ["", "Agilent MassHunter Workstation, V12.0", 
+                            "Agilent Openlab CDS Chemstation Edition, C.01.10",
+                            "Agilent Openlab CDS 2.8"])
+        form_layout.addWidget(row8)
+        
+        # 第九行: 分析员, 审核人
+        row9 = QWidget()
+        row9_layout = QHBoxLayout(row9)
+        row9_layout.setContentsMargins(0, 0, 0, 0)
+        row9_layout.setSpacing(20)
+        self.add_text_field(row9_layout, "分析员:", "analyst")
+        self.add_text_field(row9_layout, "审核人:", "reviewer")
+        form_layout.addWidget(row9)
+        
+        # 第十行: 批准人, 分析日期
+        row10 = QWidget()
+        row10_layout = QHBoxLayout(row10)
+        row10_layout.setContentsMargins(0, 0, 0, 0)
+        row10_layout.setSpacing(20)
+        self.add_text_field(row10_layout, "批准人:", "approver")
+        self.add_readonly_date_field(row10_layout, "分析日期:", "analysis_date")
+        form_layout.addWidget(row10)
+        
+        # 设置数据文件和分析日期的初始值
+        self.update_readonly_fields()
+        
+        scroll_area.setWidget(form_container)
+        main_layout.addWidget(scroll_area)
         
         # 底部按钮
         footer_widget = QWidget()
-        footer_widget.setFixedHeight(45)  # 增加按钮区域高度
+        footer_widget.setFixedHeight(45)
         footer_layout = QHBoxLayout(footer_widget)
-        footer_layout.setContentsMargins(0, 5, 0, 0)  # 增加上边距
+        footer_layout.setContentsMargins(0, 5, 0, 0)
         
         button_container = QWidget()
         button_layout = QHBoxLayout(button_container)
@@ -803,34 +922,715 @@ class SampleInfoDialog(QDialog):
         footer_layout.addWidget(button_container)
         main_layout.addWidget(footer_widget)
         
-        # 添加甲烷出峰时间字段的文本变化监听
-        self.methane_time_edit.textChanged.connect(self.validate_methane_time)
+        # 添加样品名称和甲烷出峰时间字段的文本变化监听
+        self.sample_name_edit.textChanged.connect(self.validate_required_fields)
+        self.methane_time_edit.textChanged.connect(self.validate_required_fields)
     
-    def add_form_field(self, layout, label_text, field_name, required=False):
-        """创建单个表单字段并添加到布局中"""
+    def add_text_field(self, layout, label_text, field_name, required=False):
+        """创建文本输入字段"""
         field_container = QWidget()
         field_layout = QVBoxLayout(field_container)
-        field_layout.setContentsMargins(0, 0, 0, 10)  # 添加底部边距
-        field_layout.setSpacing(6)  # 适度增加标签和输入框之间的间距
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
         
         # 标签
         label = QLabel(label_text)
         if required:
             label.setText(f"{label_text} *")
-            label.setStyleSheet("color: #333333; font-weight: bold;")
+            label.setStyleSheet("color: #333333; font-weight: bold; font-size: 13px;")
+        else:
+            label.setStyleSheet("color: #333333; font-size: 13px;")
         field_layout.addWidget(label)
         
         # 输入框
+        from PyQt5.QtWidgets import QLineEdit
         edit = QLineEdit()
         edit.setObjectName(field_name)
-        edit.setFixedHeight(30)  # 增加输入框高度
+        edit.setFixedHeight(32)
         field_layout.addWidget(edit)
         
-        # 保存引用以便后续访问
+        # 保存引用
         setattr(self, f"{field_name}_edit", edit)
-        
-        # 添加到主布局
         layout.addWidget(field_container)
+    
+    def add_combo_field(self, layout, label_text, field_name, options):
+        """创建下拉选择字段"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
+        
+        # 标签
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #333333; font-size: 13px;")
+        field_layout.addWidget(label)
+        
+        # 使用样式化的QComboBox，模仿CustomDropdown的外观
+        dropdown = QComboBox()
+        dropdown.setObjectName(field_name)
+        dropdown.setFixedHeight(32)
+        
+        # 计算下拉框所需的最小宽度
+        from PyQt5.QtGui import QFontMetrics
+        font_metrics = QFontMetrics(dropdown.font())
+        max_text_width = 200  # 设置一个最小宽度
+        
+        # 遍历所有选项，计算最大文字宽度
+        for option in options:
+            if option:  # 跳过空字符串
+                text_width = font_metrics.width(option)
+                # 添加左右内边距和下拉箭头的空间（大约50像素）
+                text_width += 50
+                max_text_width = max(max_text_width, text_width)
+        
+        # 设置下拉框的最小宽度
+        dropdown.setMinimumWidth(max_text_width)
+        
+        # 设置与CustomDropdown完全一致的样式，添加动态宽度支持
+        dropdown.setStyleSheet("""
+            QComboBox {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                color: #333333;
+                min-height: 16px;
+            }
+            QComboBox:hover {
+                border-color: #c0c4cc;
+            }
+            QComboBox:focus {
+                border: 1px solid #409eff;
+            }
+            QComboBox::drop-down {
+                width: 0px;
+                border: none;
+            }
+            QComboBox::down-arrow {
+                image: none;
+                width: 0;
+                height: 0;
+                border: none;
+            }
+            QComboBox QAbstractItemView {
+                border: none;
+                background: transparent;
+                outline: none;
+                selection-background-color: transparent;
+                min-width: """ + str(max_text_width) + """px;
+            }
+            QComboBox QAbstractItemView::item {
+                height: 28px;
+                padding-left: 10px;
+                color: #333333;
+                border: none;
+                background: transparent;
+                min-width: """ + str(max_text_width - 20) + """px;
+            }
+            QComboBox QAbstractItemView::item:hover {
+                background: #ecf5ff;
+            }
+            QComboBox QAbstractItemView::item:selected {
+                background: #edf5ff;
+                color: #409eff;
+            }
+        """)
+        
+        # 添加选项到QComboBox
+        dropdown.addItems(options)
+        
+        # 设置占位符文本，当没有选择任何项时显示
+        if options and options[0] == "":
+            dropdown.setCurrentIndex(0)
+            dropdown.setItemText(0, "请选择...")
+            # 隐藏第一个空选项，让它只作为占位符使用
+            dropdown.view().setRowHidden(0, True)
+            
+        # 处理选择变化，动态添加/移除"清空选择"选项
+        def handle_selection_change(index):
+            # 如果选择了"清空选择"选项（索引为1时），则清空选择
+            if index == 1 and dropdown.itemText(1) == "清空选择":
+                dropdown.blockSignals(True)  # 阻止信号，避免递归
+                dropdown.removeItem(1)  # 移除"清空选择"选项
+                dropdown.setCurrentIndex(0)  # 回到"请选择..."状态
+                dropdown.view().setRowHidden(0, True)  # 重新隐藏占位符
+                dropdown.blockSignals(False)  # 恢复信号
+            elif index > 0:  # 选择了实际选项
+                # 检查是否已经有"清空选择"选项
+                if dropdown.itemText(1) != "清空选择":
+                    dropdown.insertItem(1, "清空选择")
+                    dropdown.view().setRowHidden(0, True)  # 确保占位符保持隐藏
+                    
+        dropdown.currentIndexChanged.connect(handle_selection_change)
+        
+        field_layout.addWidget(dropdown)
+        
+        # 保存引用
+        setattr(self, f"{field_name}_combo", dropdown)
+        layout.addWidget(field_container)
+    
+    def add_date_field(self, layout, label_text, field_name):
+        """创建日期选择字段"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
+        
+        # 标签
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #333333; font-size: 13px;")
+        field_layout.addWidget(label)
+        
+        # 日期输入框
+        from PyQt5.QtWidgets import QLineEdit
+        date_edit = QLineEdit()
+        date_edit.setObjectName(field_name)
+        date_edit.setPlaceholderText("请选择日期")
+        date_edit.setReadOnly(True)
+        date_edit.setFixedHeight(32)
+        date_edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                color: #333333;
+                min-height: 16px;
+            }
+            QLineEdit:hover {
+                border-color: #c0c4cc;
+            }
+            QLineEdit:focus {
+                border: 1px solid #409eff;
+            }
+        """)
+        
+        # 日期选择功能
+        def show_date_picker():
+            from PyQt5.QtWidgets import QCalendarWidget, QVBoxLayout, QDialog, QPushButton
+            from PyQt5.QtCore import QDate
+            
+            dialog = QDialog(self)
+            dialog.setWindowTitle("选择日期")
+            dialog.setFixedSize(320, 280)
+            dialog.setStyleSheet("""
+                QDialog {
+                    background-color: white;
+                    border-radius: 8px;
+                }
+                QCalendarWidget {
+                    background-color: white;
+                    selection-background-color: #409eff;
+                    selection-color: white;
+                }
+                QCalendarWidget QTableView {
+                    border: none;
+                    background-color: white;
+                }
+                QCalendarWidget QWidget {
+                    alternate-background-color: white;
+                }
+                QCalendarWidget QAbstractItemView:enabled {
+                    background-color: white;
+                }
+                QCalendarWidget QToolButton {
+                    background-color: transparent;
+                    border: none;
+                    color: #333333;
+                    font-size: 14px;
+                    padding: 4px;
+                }
+                QCalendarWidget QToolButton:hover {
+                    background-color: #f0f0f0;
+                    border-radius: 4px;
+                }
+                QCalendarWidget QToolButton::menu-indicator {
+                    image: none;
+                    width: 0px;
+                    height: 0px;
+                }
+                QCalendarWidget QToolButton::menu-arrow {
+                    image: none;
+                    width: 0px;
+                    height: 0px;
+                }
+                QCalendarWidget QSpinBox {
+                    background-color: white;
+                    border: 1px solid #dcdfe6;
+                    border-radius: 4px;
+                    padding: 2px 5px;
+                    font-size: 14px;
+                }
+                QCalendarWidget QSpinBox::up-button {
+                    width: 0px;
+                    height: 0px;
+                    border: none;
+                }
+                QCalendarWidget QSpinBox::down-button {
+                    width: 0px;
+                    height: 0px;
+                    border: none;
+                }
+                QCalendarWidget QSpinBox::up-arrow {
+                    image: none;
+                    width: 0px;
+                    height: 0px;
+                }
+                QCalendarWidget QSpinBox::down-arrow {
+                    image: none;
+                    width: 0px;
+                    height: 0px;
+                }
+                QPushButton {
+                    background-color: #409eff;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    padding: 8px 16px;
+                    font-size: 13px;
+                }
+                QPushButton:hover {
+                    background-color: #66b3ff;
+                }
+            """)
+            
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(10, 10, 10, 10)
+            
+            calendar = QCalendarWidget()
+            calendar.setSelectedDate(QDate.currentDate())
+            layout.addWidget(calendar)
+            
+            button_layout = QHBoxLayout()
+            button_layout.addStretch()
+            
+            clear_btn = QPushButton("清空")
+            clear_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #6c757d;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    padding: 8px 16px;
+                    font-size: 13px;
+                }
+                QPushButton:hover {
+                    background-color: #5a6268;
+                }
+            """)
+            
+            ok_btn = QPushButton("确定")
+            
+            button_layout.addWidget(clear_btn)
+            button_layout.addWidget(ok_btn)
+            layout.addLayout(button_layout)
+            
+            def clear_date():
+                date_edit.clear()
+                dialog.accept()
+                
+            def confirm_date():
+                selected_date = calendar.selectedDate()
+                date_edit.setText(selected_date.toString("yyyy-MM-dd"))
+                dialog.accept()
+            
+            clear_btn.clicked.connect(clear_date)
+            ok_btn.clicked.connect(confirm_date)
+            
+            dialog.exec_()
+        
+        # 点击输入框时显示日期选择器
+        date_edit.mousePressEvent = lambda event: show_date_picker()
+        
+        field_layout.addWidget(date_edit)
+        
+        # 保存引用
+        setattr(self, f"{field_name}_date", date_edit)
+        layout.addWidget(field_container)
+    
+    def add_time_field(self, layout, label_text, field_name):
+        """创建时间选择字段"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
+        
+        # 标签
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #333333; font-size: 13px;")
+        field_layout.addWidget(label)
+        
+        # 时间输入框
+        from PyQt5.QtWidgets import QLineEdit
+        time_edit = QLineEdit()
+        time_edit.setObjectName(field_name)
+        time_edit.setPlaceholderText("请选择时间")
+        time_edit.setReadOnly(True)
+        time_edit.setFixedHeight(32)
+        time_edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                color: #333333;
+                min-height: 16px;
+            }
+            QLineEdit:hover {
+                border-color: #c0c4cc;
+            }
+            QLineEdit:focus {
+                border: 1px solid #409eff;
+            }
+        """)
+        
+        # 时间选择功能
+        def show_time_picker():
+            from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QSpinBox, QLabel, QPushButton
+            from PyQt5.QtCore import Qt
+            
+            dialog = QDialog(self)
+            dialog.setWindowTitle("选择时间")
+            dialog.setFixedSize(280, 260)
+            dialog.setStyleSheet("""
+                QDialog {
+                    background-color: #f8f9fa;
+                    border: 1px solid #e9ecef;
+                    border-radius: 12px;
+                }
+                QLabel {
+                    font-size: 18px;
+                    font-weight: 500;
+                    color: #495057;
+                    margin: 10px 0;
+                }
+                QPushButton {
+                    background-color: #409eff;
+                    color: white;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 10px 20px;
+                    font-size: 14px;
+                    font-weight: 500;
+                }
+                QPushButton:hover {
+                    background-color: #66b3ff;
+                }
+            """)
+            
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(20, 15, 20, 20)
+            layout.setSpacing(15)
+            
+            # 时间选择区域
+            time_layout = QHBoxLayout()
+            time_layout.setAlignment(Qt.AlignCenter)
+            time_layout.setSpacing(25)
+            
+            # 小时列表
+            from PyQt5.QtWidgets import QListWidget, QListWidgetItem
+            from datetime import datetime
+            current_time = datetime.now()
+            
+            hour_list = QListWidget()
+            hour_list.setFixedSize(70, 150)
+            for i in range(24):
+                item = QListWidgetItem(f"{i:02d}")
+                item.setTextAlignment(Qt.AlignCenter)
+                hour_list.addItem(item)
+            hour_list.setCurrentRow(current_time.hour)  # 默认选择当前小时
+            hour_list.setStyleSheet("""
+                QListWidget {
+                    border: none;
+                    border-radius: 8px;
+                    background-color: #f8f9fa;
+                    font-size: 14px;
+                    font-weight: 500;
+                    outline: none;
+                }
+                QListWidget::item {
+                    height: 15px;
+                    padding: 5px;
+                    border: none;
+                    margin: 1px;
+                    border-radius: 4px;
+                    background-color: transparent;
+                }
+                QListWidget::item:selected {
+                    background-color: #409eff;
+                    color: white;
+                    border-radius: 6px;
+                }
+                QListWidget::item:hover:!selected {
+                    background-color: #e9ecef;
+                }
+                QScrollBar:vertical {
+                    border: none;
+                    background: transparent;
+                    width: 8px;
+                    border-radius: 4px;
+                }
+                QScrollBar::handle:vertical {
+                    background: #c0c0c0;
+                    border-radius: 4px;
+                    min-height: 20px;
+                }
+                QScrollBar::handle:vertical:hover {
+                    background: #a0a0a0;
+                }
+                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                    height: 0px;
+                }
+                QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                    background: transparent;
+                }
+            """)
+            
+            # 分钟列表
+            minute_list = QListWidget()
+            minute_list.setFixedSize(70, 150)
+            for i in range(60):
+                item = QListWidgetItem(f"{i:02d}")
+                item.setTextAlignment(Qt.AlignCenter)
+                minute_list.addItem(item)
+            minute_list.setCurrentRow(current_time.minute)  # 默认选择当前分钟
+            minute_list.setStyleSheet("""
+                QListWidget {
+                    border: none;
+                    border-radius: 8px;
+                    background-color: #f8f9fa;
+                    font-size: 14px;
+                    font-weight: 500;
+                    outline: none;
+                }
+                QListWidget::item {
+                    height: 15px;
+                    padding: 5px;
+                    border: none;
+                    margin: 1px;
+                    border-radius: 4px;
+                    background-color: transparent;
+                }
+                QListWidget::item:selected {
+                    background-color: #409eff;
+                    color: white;
+                    border-radius: 6px;
+                }
+                QListWidget::item:hover:!selected {
+                    background-color: #e9ecef;
+                }
+                QScrollBar:vertical {
+                    border: none;
+                    background: transparent;
+                    width: 8px;
+                    border-radius: 4px;
+                }
+                QScrollBar::handle:vertical {
+                    background: #c0c0c0;
+                    border-radius: 4px;
+                    min-height: 20px;
+                }
+                QScrollBar::handle:vertical:hover {
+                    background: #a0a0a0;
+                }
+                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                    height: 0px;
+                }
+                QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                    background: transparent;
+                }
+            """)
+            
+            time_layout.addWidget(hour_list)
+            time_layout.addWidget(minute_list)
+            
+            layout.addLayout(time_layout)
+            
+            # 按钮区域
+            button_layout = QHBoxLayout()
+            button_layout.setSpacing(15)
+            button_layout.setContentsMargins(0, 20, 0, 0)
+            
+            clear_btn = QPushButton("清空")
+            clear_btn.setFixedSize(90, 36)
+            clear_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #f8f9fa;
+                    color: #6c757d;
+                    border: 1px solid #dee2e6;
+                    border-radius: 6px;
+                    padding: 8px 16px;
+                    font-size: 14px;
+                    font-weight: 500;
+                }
+                QPushButton:hover {
+                    background-color: #e9ecef;
+                    border-color: #adb5bd;
+                }
+            """)
+            
+            ok_btn = QPushButton("确定")
+            ok_btn.setFixedSize(90, 36)
+            ok_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #409eff;
+                    color: white;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 8px 16px;
+                    font-size: 14px;
+                    font-weight: 500;
+                }
+                QPushButton:hover {
+                    background-color: #66b3ff;
+                }
+            """)
+            
+            button_layout.addStretch()
+            button_layout.addWidget(clear_btn)
+            button_layout.addWidget(ok_btn)
+            button_layout.addStretch()
+            layout.addLayout(button_layout)
+            
+            def clear_time():
+                time_edit.clear()
+                dialog.accept()
+                
+            def confirm_time():
+                hour = hour_list.currentRow()
+                minute = minute_list.currentRow()
+                time_str = f"{hour:02d}:{minute:02d}"
+                time_edit.setText(time_str)
+                dialog.accept()
+            
+            clear_btn.clicked.connect(clear_time)
+            ok_btn.clicked.connect(confirm_time)
+            
+            dialog.exec_()
+        
+        # 点击输入框时显示时间选择器
+        time_edit.mousePressEvent = lambda event: show_time_picker()
+        
+        field_layout.addWidget(time_edit)
+        
+        # 保存引用
+        setattr(self, f"{field_name}_time", time_edit)
+        layout.addWidget(field_container)
+    
+    def add_readonly_field(self, layout, label_text, field_name):
+        """创建只读文本字段"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
+        
+        # 标签
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #333333; font-size: 13px;")
+        field_layout.addWidget(label)
+        
+        # 只读输入框
+        from PyQt5.QtWidgets import QLineEdit
+        edit = QLineEdit()
+        edit.setObjectName(field_name)
+        edit.setFixedHeight(32)
+        edit.setReadOnly(True)
+        
+        # 特殊处理数据文件字段，优化长路径显示
+        if field_name == "data_file":
+            edit.setStyleSheet("""
+                QLineEdit {
+                    border: 1px solid #dcdfe6;
+                    border-radius: 4px;
+                    padding: 5px 10px;
+                    background-color: #f8f9fa;
+                    font-size: 12px;
+                    color: #555;
+                    min-height: 16px;
+                    text-align: left;
+                }
+            """)
+            # 设置光标位置到末尾，以便显示文件名部分
+            edit.setCursorPosition(0)
+        else:
+            edit.setStyleSheet("""
+                QLineEdit {
+                    border: 1px solid #dcdfe6;
+                    border-radius: 4px;
+                    padding: 5px 10px;
+                    background-color: #f8f9fa;
+                    font-size: 13px;
+                    color: #666;
+                    min-height: 16px;
+                }
+            """)
+        
+        field_layout.addWidget(edit)
+        
+        # 保存引用
+        setattr(self, f"{field_name}_edit", edit)
+        layout.addWidget(field_container)
+    
+    def add_readonly_date_field(self, layout, label_text, field_name):
+        """创建只读日期字段"""
+        field_container = QWidget()
+        field_layout = QVBoxLayout(field_container)
+        field_layout.setContentsMargins(0, 0, 0, 15)
+        field_layout.setSpacing(8)
+        
+        # 标签
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #333333; font-size: 13px;")
+        field_layout.addWidget(label)
+        
+        # 只读日期显示
+        from PyQt5.QtWidgets import QLineEdit
+        edit = QLineEdit()
+        edit.setObjectName(field_name)
+        edit.setFixedHeight(32)
+        edit.setReadOnly(True)
+        edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: #f8f9fa;
+                font-size: 13px;
+                color: #666;
+                min-height: 16px;
+            }
+        """)
+        field_layout.addWidget(edit)
+        
+        # 保存引用
+        setattr(self, f"{field_name}_edit", edit)
+        layout.addWidget(field_container)
+    
+    def update_readonly_fields(self):
+        """更新只读字段的值"""
+        # 数据文件：显示完整的文件路径
+        if hasattr(self, 'file_path') and self.file_path:
+            import os
+            if os.path.isfile(self.file_path):
+                # 显示完整文件路径
+                self.data_file_edit.setText(self.file_path)
+                # 设置工具提示显示完整路径
+                self.data_file_edit.setToolTip(self.file_path)
+                # 将光标定位到末尾，以便显示文件名部分
+                self.data_file_edit.setCursorPosition(len(self.file_path))
+            else:
+                self.data_file_edit.setText(self.file_path)
+                self.data_file_edit.setToolTip(self.file_path)
+                # 将光标定位到末尾
+                self.data_file_edit.setCursorPosition(len(self.file_path))
+        
+        # 分析日期：自动填写当前系统日期
+        from datetime import datetime
+        current_date = datetime.now().strftime("%Y-%m-%d")
+        self.analysis_date_edit.setText(current_date)
     
     def set_file_path(self, file_path):
         """设置所选文件路径"""
@@ -854,77 +1654,95 @@ class SampleInfoDialog(QDialog):
                 color: #28a745;
             }
         """)
+        
+        # 更新只读字段
+        self.update_readonly_fields()
     
-    def validate_methane_time(self):
-        """验证甲烷出峰时间是否已填写，更新确认按钮状态"""
+    def validate_required_fields(self):
+        """验证必填字段"""
+        sample_name = self.sample_name_edit.text().strip()
         methane_time = self.methane_time_edit.text().strip()
         
-        # 确保输入字段有值
-        is_valid = len(methane_time) > 0
+        # 检查样品名称是否已填写
+        sample_name_valid = len(sample_name) > 0
         
-        # 检查值是否在有效范围内
-        try:
-            if methane_time:
+        # 检查甲烷出峰时间
+        methane_time_valid = False
+        if methane_time:
+            try:
                 methane_value = float(methane_time)
-                # 检查甲烷出峰时间是否在8.000到12.000范围内
-                is_within_range = 8.000 <= methane_value <= 12.000
-                is_valid = is_valid and is_within_range
+                # 检查甲烷出峰时间是否在5.000到12.000范围内
+                methane_time_valid = 5.000 <= methane_value <= 12.000
                 
-                # 如果不在范围内且有输入值，显示红色提示
-                if not is_within_range and methane_time:
+                # 更新甲烷出峰时间输入框的样式
+                if methane_time_valid:
                     self.methane_time_edit.setStyleSheet("""
                         QLineEdit {
-                            border: 1px solid #f44336;
+                            border: 1px solid #dcdfe6;
                             border-radius: 4px;
-                            padding: 3px 8px;
-                            background-color: #ffebee;
-                            font-size: 14px;
-                            min-height: 22px;
+                            padding: 5px 10px;
+                            background-color: white;
+                            font-size: 13px;
+                            color: #333333;
+                            min-height: 16px;
+                        }
+                        QLineEdit:hover {
+                            border-color: #c0c4cc;
+                        }
+                        QLineEdit:focus {
+                            border: 1px solid #409eff;
                         }
                     """)
                 else:
                     self.methane_time_edit.setStyleSheet("""
                         QLineEdit {
-                            border: 1px solid #ddd;
+                            border: 2px solid #f56c6c;
                             border-radius: 4px;
-                            padding: 3px 8px;
-                            background-color: white;
-                            font-size: 14px;
-                            min-height: 22px;
+                            padding: 5px 10px;
+                            background-color: #fef0f0;
+                            font-size: 13px;
+                            color: #333333;
+                            min-height: 16px;
                         }
                     """)
-        except ValueError:
-            # 如果不是有效的数字，则验证失败
-            is_valid = False
-            self.methane_time_edit.setStyleSheet("""
-                QLineEdit {
-                    border: 1px solid #f44336;
-                    border-radius: 4px;
-                    padding: 3px 8px;
-                    background-color: #ffebee;
-                    font-size: 14px;
-                    min-height: 22px;
-                }
-            """)
-            
+            except ValueError:
+                self.methane_time_edit.setStyleSheet("""
+                    QLineEdit {
+                        border: 2px solid #f56c6c;
+                        border-radius: 4px;
+                        padding: 5px 10px;
+                        background-color: #fef0f0;
+                        font-size: 13px;
+                        color: #333333;
+                        min-height: 16px;
+                    }
+                """)
+        
         # 更新确认按钮状态
-        self.import_button.setEnabled(is_valid)
+        all_valid = sample_name_valid and methane_time_valid
+        self.import_button.setEnabled(all_valid)
     
     def accept(self):
         """验证表单并关闭对话框"""
+        sample_name = self.sample_name_edit.text().strip()
         methane_time = self.methane_time_edit.text().strip()
         
+        # 检查样品名称
+        if not sample_name:
+            MessageDialog.warning(self, '验证失败', '请输入样品名称')
+            return
+        
+        # 检查甲烷出峰时间
         try:
-            # 检查甲烷出峰时间是否为有效数字
             if not methane_time:
                 MessageDialog.warning(self, '验证失败', '请输入甲烷出峰时间')
                 return
                 
             methane_value = float(methane_time)
             
-            # 检查甲烷出峰时间是否在8.000到12.000范围内
-            if not (8.000 <= methane_value <= 12.000):
-                MessageDialog.warning(self, '验证失败', '请核对"甲烷出峰时间"，该值必须在8.000到12.000范围内')
+            # 检查甲烷出峰时间是否在5.000到12.000范围内
+            if not (5.000 <= methane_value <= 12.000):
+                MessageDialog.warning(self, '验证失败', '请核对"甲烷出峰时间"，该值必须在5.000到12.000范围内')
                 return
                 
         except ValueError:
@@ -938,17 +1756,25 @@ class SampleInfoDialog(QDialog):
         """获取样品信息"""
         self.sample_info = {
             'sample_name': self.sample_name_edit.text().strip(),
-            'instrument': self.instrument_edit.text().strip(),
-            'sample_type': self.sample_type_edit.text().strip(),
-            'test_method': self.test_method_edit.text().strip(),
-            'submitting_unit': self.submitting_unit_edit.text().strip(),
-            'injection_volume': self.injection_volume_edit.text().strip(),
+            'sample_type': self.sample_type_combo.currentText().strip() if self.sample_type_combo.currentText() != "请选择..." else "",
+            'receive_date': self.receive_date_date.text().strip(),
             'submitter': self.submitter_edit.text().strip(),
-            'column': self.column_edit.text().strip(),
-            'detector': self.detector_edit.text().strip(),
-            'carrier_gas': self.carrier_gas_edit.text().strip(),
+            'submitting_unit': self.submitting_unit_edit.text().strip(),
+            'injection_date': self.injection_date_date.text().strip(),
+            'injection_time': self.injection_time_time.text().strip(),
+            'data_file': self.data_file_edit.text().strip(),
+            'instrument': self.instrument_combo.currentText().strip() if self.instrument_combo.currentText() != "请选择..." else "",
+            'test_method': self.test_method_edit.text().strip(),
+            'injection_volume': self.injection_volume_edit.text().strip(),
+            'column': self.column_combo.currentText().strip() if self.column_combo.currentText() != "请选择..." else "",
+            'detector': self.detector_combo.currentText().strip() if self.detector_combo.currentText() != "请选择..." else "",
+            'carrier_gas': self.carrier_gas_combo.currentText().strip() if self.carrier_gas_combo.currentText() != "请选择..." else "",
             'methane_time': self.methane_time_edit.text().strip(),
-            'chroma_software': self.chroma_software_edit.text().strip(),
+            'chroma_software': self.chroma_software_combo.currentText().strip() if self.chroma_software_combo.currentText() != "请选择..." else "",
+            'analyst': self.analyst_edit.text().strip(),
+            'reviewer': self.reviewer_edit.text().strip(),
+            'approver': self.approver_edit.text().strip(),
+            'analysis_date': self.analysis_date_edit.text().strip(),
         }
         return self.sample_info
 

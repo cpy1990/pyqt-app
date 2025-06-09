@@ -282,17 +282,25 @@ class SampleData(QObject):
         # 添加用户提供的额外信息
         if sample_info:
             sample.update({
-                "instrument": sample_info.get("instrument", ""),
                 "sample_type": sample_info.get("sample_type", ""),
-                "test_method": sample_info.get("test_method", ""),
-                "submitting_unit": sample_info.get("submitting_unit", ""),
-                "injection_volume": sample_info.get("injection_volume", ""),
+                "receive_date": sample_info.get("receive_date", ""),
                 "submitter": sample_info.get("submitter", ""),
+                "submitting_unit": sample_info.get("submitting_unit", ""),
+                "injection_date": sample_info.get("injection_date", ""),
+                "injection_time": sample_info.get("injection_time", ""),
+                "data_file": sample_info.get("data_file", ""),
+                "instrument": sample_info.get("instrument", ""),
+                "test_method": sample_info.get("test_method", ""),
+                "injection_volume": sample_info.get("injection_volume", ""),
                 "column": sample_info.get("column", ""),
                 "detector": sample_info.get("detector", ""),
                 "carrier_gas": sample_info.get("carrier_gas", ""),
                 "methane_time": sample_info.get("methane_time", ""),
-                "chroma_software": sample_info.get("chroma_software", "")
+                "chroma_software": sample_info.get("chroma_software", ""),
+                "analyst": sample_info.get("analyst", ""),
+                "reviewer": sample_info.get("reviewer", ""),
+                "approver": sample_info.get("approver", ""),
+                "analysis_date": sample_info.get("analysis_date", "")
             })
         
         # 递增ID计数器

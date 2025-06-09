@@ -1135,24 +1135,28 @@ class PONAReportGenerator(QObject):
 
                     if sample:
                         logger.info(f"从主窗口获取样品数据: {sample}")
-                        import_date = str(sample.get("import_date", "")).strip()
+                        # 使用新的字段结构
                         sample_info.update({
                             "样品名称": str(sample.get("name", "")).strip(),
                             "样品类型": str(sample.get("sample_type", "")).strip(),
-                            "送样单位": str(sample.get("submitting_unit", "")).strip(),
+                            "接收日期": str(sample.get("receive_date", "")).strip(),
                             "送样人": str(sample.get("submitter", "")).strip(),
-                            "接收日期": import_date.split(" ")[0] if " " in import_date else import_date,
-                            "进样时间": import_date.split(" ")[1] if " " in import_date else "",
-                            "进样日期": import_date.split(" ")[0] if " " in import_date else import_date,
-                            "数据文件": os.path.basename(str(sample.get("file_path", "")).strip()),
+                            "送样单位": str(sample.get("submitting_unit", "")).strip(),
+                            "进样日期": str(sample.get("injection_date", "")).strip(),
+                            "进样时间": str(sample.get("injection_time", "")).strip(),
+                            "数据文件": str(sample.get("data_file", "")).strip() or os.path.basename(str(sample.get("file_path", "")).strip()),
                             "分析仪器": str(sample.get("instrument", "")).strip(),
-                            "检测器": str(sample.get("detector", "")).strip(),
                             "测试方法": str(sample.get("test_method", "")).strip(),
-                            "载气": str(sample.get("carrier_gas", "")).strip(),
                             "进样量": str(sample.get("injection_volume", "")).strip(),
-                            "甲烷出峰时间": str(sample.get("methane_time", "")).strip(),
                             "色谱柱": str(sample.get("column", "")).strip(),
-                            "色谱处理软件": str(sample.get("chroma_software", "")).strip()
+                            "检测器": str(sample.get("detector", "")).strip(),
+                            "载气": str(sample.get("carrier_gas", "")).strip(),
+                            "甲烷出峰时间": str(sample.get("methane_time", "")).strip(),
+                            "色谱处理软件": str(sample.get("chroma_software", "")).strip(),
+                            "分析员": str(sample.get("analyst", "")).strip(),
+                            "审核人": str(sample.get("reviewer", "")).strip(),
+                            "批准人": str(sample.get("approver", "")).strip(),
+                            "分析日期": str(sample.get("analysis_date", "")).strip()
                         })
         except Exception as e:
             logger.error(f"获取样品信息失败: {str(e)}")
@@ -1238,10 +1242,11 @@ class PONAReportGenerator(QObject):
                 for j, cell in enumerate(row.cells):
                     cell_text = cell.text.strip()
                     # 记录找到的单元格位置
-                    if cell_text in ["样品信息", "样品名称", "样品类型", "送样单位", "送样人",
-                                     "接收日期", "进样时间", "进样日期", "数据信息", "数据文件",
-                                     "实验方法", "分析仪器", "检测器", "测试方法", "载气",
-                                     "进样量", "甲烷出峰时间", "色谱柱", "色谱处理软件"]:
+                    if cell_text in ["样品信息", "样品名称", "样品类型", "接收日期", "送样人", "送样单位",
+                                     "进样日期", "进样时间", "数据信息", "数据文件",
+                                     "实验方法", "分析仪器", "测试方法", "进样量", "色谱柱",
+                                     "检测器", "载气", "甲烷出峰时间", "色谱处理软件",
+                                     "分析员", "审核人", "批准人", "分析日期"]:
                         cell_positions[cell_text] = (i, j)
 
             logger.info(f"找到以下单元格位置: {cell_positions}")
@@ -1250,20 +1255,24 @@ class PONAReportGenerator(QObject):
             field_mapping = {
                 "样品名称": "样品名称",
                 "样品类型": "样品类型",
-                "送样单位": "送样单位",
-                "送样人": "送样人",
                 "接收日期": "接收日期",
-                "进样时间": "进样时间",
+                "送样人": "送样人",
+                "送样单位": "送样单位",
                 "进样日期": "进样日期",
+                "进样时间": "进样时间",
                 "数据文件": "数据文件",
                 "分析仪器": "分析仪器",
-                "检测器": "检测器",
                 "测试方法": "测试方法",
-                "载气": "载气",
                 "进样量": "进样量",
-                "甲烷出峰时间": "甲烷出峰时间",
                 "色谱柱": "色谱柱",
-                "色谱处理软件": "色谱处理软件"
+                "检测器": "检测器",
+                "载气": "载气",
+                "甲烷出峰时间": "甲烷出峰时间",
+                "色谱处理软件": "色谱处理软件",
+                "分析员": "分析员",
+                "审核人": "审核人",
+                "批准人": "批准人",
+                "分析日期": "分析日期"
             }
 
             # 根据表格结构填充样品信息
