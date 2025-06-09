@@ -58,6 +58,16 @@ class PONAReportGenerator(QObject):
         self.analysis_results = None
         self.current_sample_id = None  # 添加当前样品ID属性
 
+    def set_current_sample_id(self, sample_id):
+        """
+        设置当前样品ID，用于报告生成时获取样品基本信息
+        
+        Args:
+            sample_id (int): 样品的显示序号ID
+        """
+        self.current_sample_id = sample_id
+        logger.info(f"设置当前样品ID: {sample_id}")
+
     def load_standard_library(self, library_file_path):
         """
         加载化合物标准库
@@ -1080,7 +1090,11 @@ class PONAReportGenerator(QObject):
             "进样量": "",
             "甲烷出峰时间": "",
             "色谱柱": "",
-            "色谱处理软件": ""
+            "色谱处理软件": "",
+            "分析员": "",
+            "审核人": "",
+            "批准人": "",
+            "分析日期": ""
         }
 
         # 使用当前样品ID直接获取样品信息
@@ -1092,16 +1106,47 @@ class PONAReportGenerator(QObject):
 
                 if sample:
                     logger.info(f"使用样品ID {self.current_sample_id} 获取样品数据: {sample}")
+                    
+                    # 处理导入日期字段 - 兼容旧版本数据
                     import_date = str(sample.get("import_date", "")).strip()
+                    receive_date = str(sample.get("receive_date", "")).strip()
+                    injection_date = str(sample.get("injection_date", "")).strip()
+                    injection_time = str(sample.get("injection_time", "")).strip()
+                    analysis_date = str(sample.get("analysis_date", "")).strip()
+                    
+                    # 如果新字段为空，尝试从导入日期中提取
+                    if not receive_date and import_date:
+                        receive_date = import_date.split(" ")[0] if " " in import_date else import_date
+                    
+                    if not injection_date and import_date:
+                        injection_date = import_date.split(" ")[0] if " " in import_date else import_date
+                        
+                    if not injection_time and import_date:
+                        injection_time = import_date.split(" ")[1] if " " in import_date else ""
+                    
+                    # 如果分析日期为空，使用当前日期
+                    if not analysis_date:
+                        from datetime import datetime
+                        analysis_date = datetime.now().strftime("%Y/%m/%d")
+
+                    # 处理数据文件名称
+                    data_file = str(sample.get("data_file", "")).strip()
+                    if not data_file:
+                        # 如果data_file字段为空，从file_path中提取文件名
+                        file_path = str(sample.get("file_path", "")).strip()
+                        if file_path:
+                            data_file = os.path.basename(file_path)
+
+                    # 更新样品信息字典，确保所有字段都有值
                     sample_info.update({
                         "样品名称": str(sample.get("name", "")).strip(),
                         "样品类型": str(sample.get("sample_type", "")).strip(),
                         "送样单位": str(sample.get("submitting_unit", "")).strip(),
                         "送样人": str(sample.get("submitter", "")).strip(),
-                        "接收日期": import_date.split(" ")[0] if " " in import_date else import_date,
-                        "进样时间": import_date.split(" ")[1] if " " in import_date else "",
-                        "进样日期": import_date.split(" ")[0] if " " in import_date else import_date,
-                        "数据文件": os.path.basename(str(sample.get("file_path", "")).strip()),
+                        "接收日期": receive_date,
+                        "进样日期": injection_date,
+                        "进样时间": injection_time,
+                        "数据文件": data_file,
                         "分析仪器": str(sample.get("instrument", "")).strip(),
                         "检测器": str(sample.get("detector", "")).strip(),
                         "测试方法": str(sample.get("test_method", "")).strip(),
@@ -1109,9 +1154,22 @@ class PONAReportGenerator(QObject):
                         "进样量": str(sample.get("injection_volume", "")).strip(),
                         "甲烷出峰时间": str(sample.get("methane_time", "")).strip(),
                         "色谱柱": str(sample.get("column", "")).strip(),
-                        "色谱处理软件": str(sample.get("chroma_software", "")).strip()
+                        "色谱处理软件": str(sample.get("chroma_software", "")).strip(),
+                        "分析员": str(sample.get("analyst", "")).strip(),
+                        "审核人": str(sample.get("reviewer", "")).strip(),
+                        "批准人": str(sample.get("approver", "")).strip(),
+                        "分析日期": analysis_date
                     })
+                    
+                    # 记录获取到的样品信息
+                    logger.info(f"成功获取样品基本信息:")
+                    for key, value in sample_info.items():
+                        if value:  # 只记录非空字段
+                            logger.info(f"  {key}: {value}")
+                    
                     return sample_info
+                else:
+                    logger.warning(f"未找到样品ID {self.current_sample_id} 对应的样品数据")
         except Exception as e:
             logger.error(f"直接获取样品信息失败: {str(e)}")
 
@@ -1135,16 +1193,45 @@ class PONAReportGenerator(QObject):
 
                     if sample:
                         logger.info(f"从主窗口获取样品数据: {sample}")
-                        # 使用新的字段结构
+                        
+                        # 处理日期字段
+                        import_date = str(sample.get("import_date", "")).strip()
+                        receive_date = str(sample.get("receive_date", "")).strip()
+                        injection_date = str(sample.get("injection_date", "")).strip()
+                        injection_time = str(sample.get("injection_time", "")).strip()
+                        analysis_date = str(sample.get("analysis_date", "")).strip()
+                        
+                        # 向后兼容处理
+                        if not receive_date and import_date:
+                            receive_date = import_date.split(" ")[0] if " " in import_date else import_date
+                        
+                        if not injection_date and import_date:
+                            injection_date = import_date.split(" ")[0] if " " in import_date else import_date
+                            
+                        if not injection_time and import_date:
+                            injection_time = import_date.split(" ")[1] if " " in import_date else ""
+                        
+                        if not analysis_date:
+                            from datetime import datetime
+                            analysis_date = datetime.now().strftime("%Y/%m/%d")
+
+                        # 处理数据文件
+                        data_file = str(sample.get("data_file", "")).strip()
+                        if not data_file:
+                            file_path = str(sample.get("file_path", "")).strip()
+                            if file_path:
+                                data_file = os.path.basename(file_path)
+
+                        # 使用完整的字段结构
                         sample_info.update({
                             "样品名称": str(sample.get("name", "")).strip(),
                             "样品类型": str(sample.get("sample_type", "")).strip(),
-                            "接收日期": str(sample.get("receive_date", "")).strip(),
+                            "接收日期": receive_date,
                             "送样人": str(sample.get("submitter", "")).strip(),
                             "送样单位": str(sample.get("submitting_unit", "")).strip(),
-                            "进样日期": str(sample.get("injection_date", "")).strip(),
-                            "进样时间": str(sample.get("injection_time", "")).strip(),
-                            "数据文件": str(sample.get("data_file", "")).strip() or os.path.basename(str(sample.get("file_path", "")).strip()),
+                            "进样日期": injection_date,
+                            "进样时间": injection_time,
+                            "数据文件": data_file,
                             "分析仪器": str(sample.get("instrument", "")).strip(),
                             "测试方法": str(sample.get("test_method", "")).strip(),
                             "进样量": str(sample.get("injection_volume", "")).strip(),
@@ -1156,10 +1243,23 @@ class PONAReportGenerator(QObject):
                             "分析员": str(sample.get("analyst", "")).strip(),
                             "审核人": str(sample.get("reviewer", "")).strip(),
                             "批准人": str(sample.get("approver", "")).strip(),
-                            "分析日期": str(sample.get("analysis_date", "")).strip()
+                            "分析日期": analysis_date
                         })
+                        
+                        # 记录获取到的样品信息
+                        logger.info(f"从主窗口成功获取样品基本信息:")
+                        for key, value in sample_info.items():
+                            if value:  # 只记录非空字段
+                                logger.info(f"  {key}: {value}")
         except Exception as e:
-            logger.error(f"获取样品信息失败: {str(e)}")
+            logger.error(f"从主窗口获取样品信息失败: {str(e)}")
+
+        # 如果仍然没有获取到有效信息，记录警告
+        non_empty_fields = [k for k, v in sample_info.items() if v.strip()]
+        if len(non_empty_fields) == 0:
+            logger.warning("未能获取到任何样品基本信息，报告中的样品信息将为空")
+        else:
+            logger.info(f"最终获取到 {len(non_empty_fields)} 个非空样品信息字段")
 
         return sample_info
 
@@ -1173,8 +1273,19 @@ class PONAReportGenerator(QObject):
         try:
             logger.info("开始填充报告签发信息表格")
             
-            # 获取当前日期
+            # 获取样品信息
+            sample_info = self._get_sample_info()
+            
+            # 获取当前日期作为默认分析日期
             current_date = datetime.now().strftime("%Y/%m/%d")
+            
+            # 准备签发信息字段映射
+            signature_fields = {
+                "分析员": sample_info.get("分析员", ""),
+                "审核人": sample_info.get("审核人", ""), 
+                "批准人": sample_info.get("批准人", ""),
+                "分析日期": sample_info.get("分析日期", current_date)
+            }
             
             # 打印表格结构，帮助调试
             logger.info("报告签发信息表格结构分析:")
@@ -1184,39 +1295,51 @@ class PONAReportGenerator(QObject):
                     row_cells.append(f"[{j}]{cell.text}")
                 logger.info(f"行 {i}: {' | '.join(row_cells)}")
 
-            # 查找"分析日期"单元格并填充当前日期
+            # 记录要填充的签发信息
+            logger.info("准备填充的签发信息:")
+            for field_name, field_value in signature_fields.items():
+                logger.info(f"  {field_name}: '{field_value}'")
+
+            # 遍历表格，查找并填充各个签发信息字段
             for i, row in enumerate(table.rows):
                 for j, cell in enumerate(row.cells):
                     cell_text = cell.text.strip()
                     
-                    # 查找包含"分析日期"的单元格
-                    if "分析日期" in cell_text:
-                        logger.info(f"找到分析日期单元格: 行{i}, 列{j}, 内容: '{cell_text}'")
-                        
-                        # 尝试在右侧单元格填充日期
-                        if j + 1 < len(row.cells):
-                            target_cell = row.cells[j + 1]
-                            # 清空单元格内容
-                            for paragraph in target_cell.paragraphs:
-                                paragraph.clear()
-                            # 添加当前日期
-                            target_cell.paragraphs[0].add_run(current_date)
-                            logger.info(f"已在右侧单元格填充分析日期: {current_date}")
-                        else:
-                            # 如果右侧没有单元格，尝试在同一单元格中替换或添加日期
-                            # 清空单元格内容
-                            for paragraph in cell.paragraphs:
-                                paragraph.clear()
-                            # 重新添加标签和日期
-                            cell.paragraphs[0].add_run(f"分析日期: {current_date}")
-                            logger.info(f"已在同一单元格填充分析日期: {current_date}")
-                        
-                        break
+                    # 检查每个签发信息字段
+                    for field_name, field_value in signature_fields.items():
+                        if field_name in cell_text:
+                            logger.info(f"找到{field_name}单元格: 行{i}, 列{j}, 内容: '{cell_text}'")
+                            
+                            # 尝试在右侧单元格填充数据
+                            if j + 1 < len(row.cells):
+                                target_cell = row.cells[j + 1]
+                                # 清空单元格内容
+                                for paragraph in target_cell.paragraphs:
+                                    paragraph.clear()
+                                # 添加字段值
+                                if field_value:  # 只有当字段值不为空时才填充
+                                    target_cell.paragraphs[0].add_run(field_value)
+                                    logger.info(f"已在右侧单元格填充{field_name}: '{field_value}'")
+                                else:
+                                    logger.info(f"{field_name}字段为空，跳过填充")
+                            else:
+                                # 如果右侧没有单元格，尝试在同一单元格中替换或添加
+                                if field_value:
+                                    # 清空单元格内容
+                                    for paragraph in cell.paragraphs:
+                                        paragraph.clear()
+                                    # 重新添加标签和值
+                                    cell.paragraphs[0].add_run(f"{field_name}: {field_value}")
+                                    logger.info(f"已在同一单元格填充{field_name}: '{field_value}'")
+                            
+                            break  # 找到匹配的字段后跳出内层循环
             
             logger.info("报告签发信息表格填充完成")
             
         except Exception as e:
             logger.error(f"填充报告签发信息表格失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
             # 继续处理，不中断报告生成过程
 
     def _populate_sample_info_table(self, table, sample_info):
@@ -1748,14 +1871,16 @@ class PONAReportGenerator(QObject):
                 return None
 
             # 步骤4: 根据报告类型生成报告
-            # if report_type.lower() == "word":
-            self.generate_word_report(output_path)
-            # else:
-            self.generate_excel_report(output_path)
+            if report_type.lower() == "word":
+                return self.generate_word_report(output_path)
+            else:
+                return self.generate_excel_report(output_path)
 
         except Exception as e:
             error_msg = f"生成报告过程中发生错误: {str(e)}"
             logger.error(error_msg)
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
             self.error_occurred.emit(error_msg)
             return None
 
@@ -2275,43 +2400,3 @@ class PONAReportGenerator(QObject):
             logger.error(f"详细错误信息: {traceback.format_exc()}")
             self.error_occurred.emit(error_msg)
             return None, None
-
-    def generate_report_from_table(self, results_table, library_file_path, output_path=None, report_type="excel"):
-        """
-        从结果表格生成完整的PONA分析报告
-        
-        Args:
-            results_table: QTableWidget对象，包含分析结果
-            library_file_path (str): 标准库文件路径
-            output_path (str, optional): 输出文件路径
-            report_type (str): 报告类型，"excel"或"word"
-            
-        Returns:
-            str: 生成的报告文件路径，失败时返回None
-        """
-        try:
-            # 步骤1: 加载标准库
-            if not self.load_standard_library(library_file_path):
-                return None
-
-            # 步骤2: 提取分析结果
-            if not self.extract_analysis_results(results_table):
-                return None
-
-            # 步骤3: 从标准库匹配化合物信息
-            if not self.enrich_with_standard_library():
-                return None
-
-            # 步骤4: 根据报告类型生成报告
-            if report_type.lower() == "word":
-                return self.generate_word_report(output_path)
-            else:
-                return self.generate_excel_report(output_path)
-
-        except Exception as e:
-            error_msg = f"生成报告过程中发生错误: {str(e)}"
-            logger.error(error_msg)
-            import traceback
-            logger.error(f"详细错误信息: {traceback.format_exc()}")
-            self.error_occurred.emit(error_msg)
-            return None
