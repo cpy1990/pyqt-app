@@ -1148,9 +1148,9 @@ class PONAResultDialog(QDialog):
         if self.is_loading_data or self.df is None:
             return
             
-        # 检查是否是参考峰列
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
+        # 检查是否是参考峰列（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
         
         if column == ref_peak_col:
             # 检查是否已创建下拉菜单
@@ -1174,9 +1174,9 @@ class PONAResultDialog(QDialog):
             first_row = max(0, middle - half_range)
             last_row = min(self.results_table.rowCount() - 1, middle + half_range)
         
-        # 获取参考峰列索引
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
+        # 获取参考峰列索引（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
         
         # 为可见区域内的行创建下拉菜单
         for row in range(first_row, last_row + 1):
@@ -1592,13 +1592,13 @@ class PONAResultDialog(QDialog):
             self.progress_bar.setValue(80)
             
             # 计算列数
-            num_columns = len(self.df.columns) + 5  # 添加5个额外列
+            num_columns = len(self.df.columns) + 6  # 添加6个额外列（包括序号列）
             
             # 设置表格列数
             self.results_table.setColumnCount(num_columns)
             
             # 设置表头
-            headers = []
+            headers = ["序号"]  # 第一列是序号
             for col in self.df.columns:
                 headers.append(str(col))
             headers.extend(
@@ -1662,7 +1662,13 @@ class PONAResultDialog(QDialog):
             for row_index in range(start_row, min(end_row, len(self.df))):
                 row_data = self.df.iloc[row_index]
                 
-                # 填充DataFrame数据
+                # 添加序号列（第0列）
+                seq_item = QTableWidgetItem(str(row_index + 1))
+                seq_item.setTextAlignment(Qt.AlignCenter)
+                seq_item.setFlags(seq_item.flags() & ~Qt.ItemIsEditable)
+                self.results_table.setItem(row_index, 0, seq_item)
+                
+                # 填充DataFrame数据（从第1列开始）
                 for col_index, value in enumerate(row_data):
                     # 特殊处理保留时间列，确保显示三位小数且保留尾随的零
                     if col_index in retention_time_cols and isinstance(value, (int, float)):
@@ -1675,28 +1681,28 @@ class PONAResultDialog(QDialog):
                     
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-                    self.results_table.setItem(row_index, col_index, item)
+                    self.results_table.setItem(row_index, col_index + 1, item)  # +1因为序号列占了第0列
                 
-                # 为额外列创建空单元格
+                # 为额外列创建空单元格（考虑序号列的偏移）
                 carbon_item = QTableWidgetItem("")
                 carbon_item.setTextAlignment(Qt.AlignCenter)
                 carbon_item.setFlags(carbon_item.flags() & ~Qt.ItemIsEditable)
-                self.results_table.setItem(row_index, df_columns_count + 1, carbon_item)
+                self.results_table.setItem(row_index, df_columns_count + 2, carbon_item)  # +2因为序号列
                 
                 retention_index_item = QTableWidgetItem("")
                 retention_index_item.setTextAlignment(Qt.AlignCenter)
                 retention_index_item.setFlags(retention_index_item.flags() & ~Qt.ItemIsEditable)
-                self.results_table.setItem(row_index, df_columns_count + 2, retention_index_item)
+                self.results_table.setItem(row_index, df_columns_count + 3, retention_index_item)  # +3因为序号列
                 
                 match_result_item = QTableWidgetItem("")
                 match_result_item.setTextAlignment(Qt.AlignCenter)
                 match_result_item.setFlags(match_result_item.flags() & ~Qt.ItemIsEditable)
-                self.results_table.setItem(row_index, df_columns_count + 3, match_result_item)
+                self.results_table.setItem(row_index, df_columns_count + 4, match_result_item)  # +4因为序号列
                 
                 match_status_item = QTableWidgetItem("")
                 match_status_item.setTextAlignment(Qt.AlignCenter)
                 match_status_item.setFlags(match_status_item.flags() & ~Qt.ItemIsEditable)
-                self.results_table.setItem(row_index, df_columns_count + 4, match_status_item)
+                self.results_table.setItem(row_index, df_columns_count + 5, match_status_item)  # +5因为序号列
             
             # 更新进度
             progress = int(min(95, 90 + (end_row / len(self.df)) * 5))
@@ -1716,25 +1722,27 @@ class PONAResultDialog(QDialog):
     def finish_loading(self):
         """完成数据加载，设置列宽并显示表格"""
         try:
-            # 设置列宽
+            # 设置列宽（考虑序号列的偏移）
             df_columns_count = len(self.df.columns)
-            ref_peak_col = df_columns_count
-            carbon_col = df_columns_count + 1
-            retention_index_col = df_columns_count + 2
-            match_result_col = df_columns_count + 3
-            match_status_col = df_columns_count + 4
+            seq_col = 0  # 序号列
+            ref_peak_col = df_columns_count + 1  # +1因为序号列
+            carbon_col = df_columns_count + 2    # +2因为序号列
+            retention_index_col = df_columns_count + 3  # +3因为序号列
+            match_result_col = df_columns_count + 4     # +4因为序号列
+            match_status_col = df_columns_count + 5     # +5因为序号列
             
             self.results_table.resizeColumnsToContents()
             
             # 设置特定列的固定宽度
+            self.results_table.setColumnWidth(seq_col, 60)  # 序号列宽度
             self.results_table.setColumnWidth(ref_peak_col, 150)
             self.results_table.setColumnWidth(carbon_col, 90)
             self.results_table.setColumnWidth(retention_index_col, 200)
             self.results_table.setColumnWidth(match_result_col, 150)
             self.results_table.setColumnWidth(match_status_col, 100)
             
-            # 查找调整保留时间列并设置宽度
-            for i in range(df_columns_count):
+            # 查找调整保留时间列并设置宽度（考虑序号列的偏移）
+            for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
                 header = self.results_table.horizontalHeaderItem(i).text()
                 if "调整保留时间" in header:
                     self.results_table.setColumnWidth(i, 150)
@@ -1925,16 +1933,16 @@ class PONAResultDialog(QDialog):
         # 按碳数排序参考峰数据，确保靠前的正构烷烃优先选择
         reference_peak_data.sort(key=lambda x: x['carbon_number'])
         
-        # 获取表格列索引
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
+        # 获取表格列索引（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
+        carbon_col = df_columns_count + 2    # +2因为序号列
         
-        # 找到保留时间列
-        retention_time_col = 1
+        # 找到保留时间列（从第1列开始，因为第0列是序号）
+        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
         
         # 查找原始保留时间列（不包含"调整"的）
-        for i in range(df_columns_count):
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "保留时间" in header and "调整" not in header:
                 retention_time_col = i
@@ -2288,12 +2296,12 @@ class PONAResultDialog(QDialog):
         # 重置已选择的参考峰记录
         self.selected_reference_peaks = {}
         
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
+        match_result_col = df_columns_count + 4     # +4因为序号列
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
         # 收集选中的参考峰
         for row in range(self.results_table.rowCount()):
@@ -2318,12 +2326,12 @@ class PONAResultDialog(QDialog):
             self.complete_restore_process()
             return
         
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
+        match_result_col = df_columns_count + 4     # +4因为序号列
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
         # 计算当前批次的范围
         batch_start = self.restore_batch_index
@@ -2451,10 +2459,10 @@ class PONAResultDialog(QDialog):
     def update_carbon_number_from_dropdown(self, row, peak_data):
         """Update the carbon number based on selected reference peak from CustomDropdown"""
         # Get the column indices
-        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns (reference peak, carbon number, retention index, match result, match status)
-        carbon_col = df_columns_count + 1
-        ref_peak_col = df_columns_count
-        retention_index_col = df_columns_count + 2
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
 
         # Get the cell widget
         cell_widget = self.results_table.cellWidget(row, ref_peak_col)
@@ -2518,8 +2526,8 @@ class PONAResultDialog(QDialog):
     def count_filled_reference_peaks(self):
         """Count how many reference peaks have been selected"""
         count = 0
-        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
-        carbon_col = df_columns_count + 1
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        carbon_col = df_columns_count + 2        # +2因为序号列
 
         # Count all rows that have a non-empty carbon number
         for row in range(self.results_table.rowCount()):
@@ -2602,9 +2610,9 @@ class PONAResultDialog(QDialog):
         # Find all rows with reference peaks selected
         peak_rows = []
         carbon_values = []
-        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
-        carbon_col = df_columns_count + 1
-        ref_peak_col = df_columns_count
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
 
         # First, ensure all dropdowns are created for all rows
         # This is necessary because we use lazy loading for dropdowns
@@ -2978,13 +2986,13 @@ class PONAResultDialog(QDialog):
 
     def calculate_retention_indices(self):
         """共享方法：计算保留指数并寻找匹配结果"""
-        # 获取列索引
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
+        # 获取列索引（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
+        match_result_col = df_columns_count + 4     # +4因为序号列
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
         # 加载库数据
         library = None
@@ -3359,13 +3367,13 @@ class PONAResultDialog(QDialog):
 
     def view_match_status(self):
         """View detailed matching status for all compounds with area percentage"""
-        # Count different status types
-        df_columns_count = self.results_table.columnCount() - 5
-        match_status_col = df_columns_count + 4
+        # Count different status types（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
-        # Find peak area column
+        # Find peak area column（从第1列开始，因为第0列是序号）
         area_col = None
-        for i in range(df_columns_count):
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "面积" in header or "Area" in header:
                 area_col = i
@@ -3478,11 +3486,11 @@ class PONAResultDialog(QDialog):
 
     def update_retention_index_with_library(self, row, carbon_col, retention_index_col, reference_data):
         """Update the retention index for a row using reference data from the standard library"""
-        df_columns_count = self.results_table.columnCount() - 5
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
 
-        # Get retention time column index (assume it's the second column, index 1)
-        retention_time_col = 1
-        for i in range(df_columns_count):
+        # Get retention time column index（从第1列开始，因为第0列是序号）
+        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "保留时间" in header:
                 retention_time_col = i
@@ -3583,11 +3591,11 @@ class PONAResultDialog(QDialog):
 
     def update_retention_index(self, row, carbon_col, retention_index_col):
         """Update the retention index based on carbon number and retention time"""
-        df_columns_count = self.results_table.columnCount() - 5  # Subtract the 5 added columns
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
 
-        # Get retention time column index (assume it's the second column, index 1)
-        retention_time_col = 1
-        for i in range(df_columns_count):
+        # Get retention time column index（从第1列开始，因为第0列是序号）
+        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "保留时间" in header:
                 retention_time_col = i
@@ -3595,7 +3603,7 @@ class PONAResultDialog(QDialog):
 
         # Also find adjusted retention time column if it exists
         adjusted_rt_col = None
-        for i in range(df_columns_count):
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "调整保留时间" in header:
                 adjusted_rt_col = i
@@ -3706,8 +3714,8 @@ class PONAResultDialog(QDialog):
 
     def find_matches(self, row, retention_index_col, match_result_col, match_status_col, library_data):
         """Find matches between calculated retention index and library data"""
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count  # 参考峰列
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
 
         # Check if this row is a reference peak (has value in reference peak column)
         ref_peak_item = self.results_table.item(row, ref_peak_col)
@@ -3733,8 +3741,8 @@ class PONAResultDialog(QDialog):
             return  # Skip the normal matching process for reference peaks
         
         # Get retention time to determine which index type to use (Kovats or Linear)
-        retention_time_col = 1
-        for i in range(df_columns_count):
+        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "保留时间" in header:
                 retention_time_col = i
@@ -3950,9 +3958,9 @@ class PONAResultDialog(QDialog):
             match_status_cell.setBackground(QBrush(QColor("#ffcccc")))  # 淡红色背景
             return
             
-        # Get retention index column
-        df_columns_count = self.results_table.columnCount() - 5
-        retention_index_col = df_columns_count + 2
+        # Get retention index column（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        retention_index_col = df_columns_count + 3  # +3因为序号列
         
         # Get calculated retention index
         ri_cell = self.results_table.item(row, retention_index_col)
@@ -3965,9 +3973,9 @@ class PONAResultDialog(QDialog):
             # Get calculated retention index
             retention_index = float(ri_cell.text())
             
-            # Determine which index to use based on retention time
-            retention_time_col = 1
-            for i in range(df_columns_count):
+            # Determine which index to use based on retention time（从第1列开始，因为第0列是序号）
+            retention_time_col = 2  # 默认第2列（考虑序号列偏移）
+            for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
                 header = self.results_table.horizontalHeaderItem(i).text()
                 if "保留时间" in header:
                     retention_time_col = i
@@ -4220,8 +4228,8 @@ class PONAResultDialog(QDialog):
 
     def reload_dropdown_items(self, row):
         """重新加载下拉列表项，显示所有参考峰，但标记已被选择的为禁用状态"""
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
         
         # 获取当前行的下拉组件
         cell_widget = self.results_table.cellWidget(row, ref_peak_col)
@@ -4652,17 +4660,17 @@ class PONAResultDialog(QDialog):
         # 按碳数排序参考峰数据，确保靠前的正构烷烃优先选择
         reference_peak_data.sort(key=lambda x: x['carbon_number'])
         
-        # 获取表格列索引
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
+        # 获取表格列索引（考虑序号列的偏移）
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1  # +1因为序号列
+        carbon_col = df_columns_count + 2    # +2因为序号列
         
-        # 找到保留时间列
-        retention_time_col = 1
+        # 找到保留时间列（从第1列开始，因为第0列是序号）
+        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
         adjusted_rt_col = None
         
         # 查找原始保留时间列（不包含"调整"的）
-        for i in range(df_columns_count):
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
             if "保留时间" in header and "调整" not in header:
                 retention_time_col = i
@@ -5082,12 +5090,12 @@ class PONAResultDialog(QDialog):
         # 重置已选择的参考峰记录
         self.selected_reference_peaks = {}
         
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
+        match_result_col = df_columns_count + 4     # +4因为序号列
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
         # 收集选中的参考峰
         for row in range(self.results_table.rowCount()):
@@ -5112,12 +5120,12 @@ class PONAResultDialog(QDialog):
             self.complete_restore_process()
             return
         
-        df_columns_count = self.results_table.columnCount() - 5
-        ref_peak_col = df_columns_count
-        carbon_col = df_columns_count + 1
-        retention_index_col = df_columns_count + 2
-        match_result_col = df_columns_count + 3
-        match_status_col = df_columns_count + 4
+        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        carbon_col = df_columns_count + 2        # +2因为序号列
+        retention_index_col = df_columns_count + 3  # +3因为序号列
+        match_result_col = df_columns_count + 4     # +4因为序号列
+        match_status_col = df_columns_count + 5     # +5因为序号列
         
         # 计算当前批次的范围
         batch_start = self.restore_batch_index
