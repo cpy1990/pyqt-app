@@ -220,12 +220,136 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 row_text = [cell.text.strip() for cell in row.cells]
                 logger.info(f"第{i+1}行: {row_text}")
 
-            # 计算碳数统计（增强版本）
-            carbon_stats = self._calculate_enhanced_carbon_statistics()
-            logger.info(f"计算得到的碳数统计: {carbon_stats}")
+            # 计算基于物质类别（二级分类）的碳数分布统计
+            carbon_distribution_stats = self._calculate_carbon_distribution_by_secondary_category()
+            total_stats = self._calculate_total_distribution_by_secondary_category()
+            logger.info(f"计算得到的碳数分布统计: {carbon_distribution_stats}")
             
-            # 遍历表格，根据第一列的碳数标识填充对应行
+            # 检查表格是否需要动态添加行
+            if len(table.rows) < 5:  # 表头+C3-C15+#Int+总计至少需要17行，但模板只有2行
+                logger.info("⚠️ 检测到表格行数不足，需要动态添加碳数行")
+                self._add_carbon_rows_to_table(table, carbon_distribution_stats, total_stats)
+            else:
+                # 原有逻辑：遍历现有行并填充
+                logger.info("📝 使用现有行填充数据")
+                self._fill_existing_carbon_rows(table, carbon_distribution_stats, total_stats)
+
+            logger.info(f"碳数分析表格填充完成")
+        except Exception as e:
+            logger.error(f"填充碳数分析表格失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+    def _add_carbon_rows_to_table(self, table, carbon_distribution_stats, total_stats):
+        """动态添加碳数行到表格"""
+        try:
+            logger.info("🔨 开始动态添加碳数行")
+            
+            # 获取表格的列数
+            num_cols = len(table.columns)
+            logger.info(f"表格列数: {num_cols}")
+            
+            # 移除空行（如果存在）
+            if len(table.rows) > 1 and all(cell.text.strip() == '' for cell in table.rows[1].cells):
+                logger.info("🗑️ 移除空行")
+                # 删除第二行（空行）
+                table._element.remove(table.rows[1]._element)
+            
+            # 确定需要添加的碳数范围（移除尾部全零行）
+            max_carbon_with_data = self._find_max_carbon_with_data(carbon_distribution_stats)
+            logger.info(f"🔍 最大有数据的碳数: C{max_carbon_with_data}")
+            
+            # 添加C3到最大有数据碳数的行
+            for carbon_num in range(3, max_carbon_with_data + 1):
+                # 添加新行
+                new_row = table.add_row()
+                
+                # 设置碳数列
+                new_row.cells[0].text = str(carbon_num)
+                
+                # 获取该碳数的统计数据
+                stats = carbon_distribution_stats.get(carbon_num, {
+                    'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
+                })
+                
+                # 填充数据列（保留两位小数）
+                if num_cols > 1:
+                    new_row.cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                if num_cols > 2:
+                    new_row.cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                if num_cols > 3:
+                    new_row.cells[3].text = f"{stats.get('O', 0.0):.2f}"
+                if num_cols > 4:
+                    new_row.cells[4].text = f"{stats.get('N', 0.0):.2f}"
+                if num_cols > 5:
+                    new_row.cells[5].text = f"{stats.get('A', 0.0):.2f}"
+                if num_cols > 6:
+                    new_row.cells[6].text = f"{stats.get('Other', 0.0):.2f}"
+                if num_cols > 7:
+                    total_percent = sum(stats.values())
+                    new_row.cells[7].text = f"{total_percent:.2f}"
+                
+                logger.info(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
+            
+            # 添加总计行（不添加#Int行）
+            total_row = table.add_row()
+            total_row.cells[0].text = "总计"
+            if num_cols > 1:
+                total_row.cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+            if num_cols > 2:
+                total_row.cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+            if num_cols > 3:
+                total_row.cells[3].text = f"{total_stats.get('O', 0.0):.2f}"
+            if num_cols > 4:
+                total_row.cells[4].text = f"{total_stats.get('N', 0.0):.2f}"
+            if num_cols > 5:
+                total_row.cells[5].text = f"{total_stats.get('A', 0.0):.2f}"
+            if num_cols > 6:
+                total_row.cells[6].text = f"{total_stats.get('Other', 0.0):.2f}"
+            if num_cols > 7:
+                total_sum = sum(total_stats.values())
+                total_row.cells[7].text = f"{total_sum:.2f}"
+            
+            logger.info(f"✅ 添加总计行: {[cell.text for cell in total_row.cells]}")
+            logger.info(f"🎉 动态添加完成，表格现在有 {len(table.rows)} 行")
+            
+        except Exception as e:
+            logger.error(f"动态添加碳数行失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+    def _find_max_carbon_with_data(self, carbon_distribution_stats):
+        """找到最大有数据的碳数，用于确定表格行数"""
+        try:
+            # 从C15向C3检查，找到最后一个有数据的碳数
+            for carbon_num in range(15, 2, -1):
+                if carbon_num in carbon_distribution_stats:
+                    # 检查该碳数是否有非零数据
+                    stats = carbon_distribution_stats[carbon_num]
+                    total_value = sum(stats.values())
+                    if total_value > 0:
+                        logger.info(f"🔍 C{carbon_num}有数据，总值: {total_value:.4f}")
+                        return carbon_num
+                    else:
+                        logger.info(f"🔍 C{carbon_num}数据全为零，跳过")
+                else:
+                    logger.info(f"🔍 C{carbon_num}无数据，跳过")
+            
+            # 如果都没有数据，至少返回C3（保证至少有一行数据）
+            logger.info("🔍 未找到有数据的碳数，返回默认最小值C3")
+            return 3
+            
+        except Exception as e:
+            logger.error(f"查找最大有数据碳数失败: {str(e)}")
+            # 出错时返回C15（保险起见）
+            return 15
+
+    def _fill_existing_carbon_rows(self, table, carbon_distribution_stats, total_stats):
+        """填充现有的碳数行"""
+        try:
+            logger.info("📝 填充现有碳数行")
             filled_rows = 0
+            
             for i, row in enumerate(table.rows):
                 cells = row.cells
                 if len(cells) == 0:
@@ -234,46 +358,73 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 first_cell = cells[0].text.strip()
                 logger.info(f"处理第{i+1}行，第一列内容: '{first_cell}'")
                 
-                # 检查是否是碳数行（C3, C4, C5等）
-                if first_cell.startswith('C') and len(first_cell) >= 2:
+                # 检查是否是碳数行（数字或#Int）
+                if first_cell.isdigit():
                     try:
-                        # 提取碳数
-                        carbon_num_str = first_cell[1:]  # 去掉'C'
-                        carbon_num = int(carbon_num_str)
-                        
+                        carbon_num = int(first_cell)
                         logger.info(f"识别到碳数: {carbon_num}")
                         
-                        # 从统计数据中获取对应的数据
-                        if carbon_num in carbon_stats:
-                            stats = carbon_stats[carbon_num]
-                            
-                            # 填充各列数据
-                            if len(cells) > 1:  # 第2列：化合物数量
-                                old_value = cells[1].text.strip()
-                                cells[1].text = str(stats.get('count', 0))
-                                logger.info(f"  第2列(化合物数量): '{old_value}' -> '{stats.get('count', 0)}'")
-                            
-                            if len(cells) > 2:  # 第3列：最小峰面积
-                                old_value = cells[2].text.strip()
-                                cells[2].text = f"{stats.get('min_area', 0.0):.2f}"
-                                logger.info(f"  第3列(最小峰面积): '{old_value}' -> '{stats.get('min_area', 0.0):.2f}'")
-                            
-                            if len(cells) > 3:  # 第4列：最大峰面积或其他统计
-                                old_value = cells[3].text.strip()
-                                cells[3].text = f"{stats.get('max_area', 0.0):.2f}"
-                                logger.info(f"  第4列(最大峰面积): '{old_value}' -> '{stats.get('max_area', 0.0):.2f}'")
-                            
-                            filled_rows += 1
-                        else:
-                            logger.info(f"  未找到C{carbon_num}的统计数据")
+                        # 从统计数据中获取对应的数据，如果没有则使用默认值0.0
+                        stats = carbon_distribution_stats.get(carbon_num, {
+                            'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
+                        })
+                        
+                        # 填充各列数据（所有值都填充，包括0值，保留两位小数）
+                        if len(cells) > 1:
+                            cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                        if len(cells) > 2:
+                            cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                        if len(cells) > 3:
+                            cells[3].text = f"{stats.get('O', 0.0):.2f}"
+                        if len(cells) > 4:
+                            cells[4].text = f"{stats.get('N', 0.0):.2f}"
+                        if len(cells) > 5:
+                            cells[5].text = f"{stats.get('A', 0.0):.2f}"
+                        if len(cells) > 6:
+                            cells[6].text = f"{stats.get('Other', 0.0):.2f}"
+                        if len(cells) > 7:
+                            total_percent = sum(stats.values())
+                            cells[7].text = f"{total_percent:.2f}"
+                        
+                        filled_rows += 1
+                        logger.info(f"✅ 填充C{carbon_num}行完成")
                     
-                    except (ValueError, IndexError) as e:
+                    except (ValueError, TypeError) as e:
                         logger.warning(f"解析碳数失败: '{first_cell}', 错误: {e}")
                         continue
+                
+                elif first_cell == "总计":
+                    # 只处理总计行，跳过#Int行
+                    logger.info(f"处理{first_cell}行")
+                    
+                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数）
+                    if len(cells) > 1:
+                        cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+                    if len(cells) > 2:
+                        cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+                    if len(cells) > 3:
+                        cells[3].text = f"{total_stats.get('O', 0.0):.2f}"
+                    if len(cells) > 4:
+                        cells[4].text = f"{total_stats.get('N', 0.0):.2f}"
+                    if len(cells) > 5:
+                        cells[5].text = f"{total_stats.get('A', 0.0):.2f}"
+                    if len(cells) > 6:
+                        cells[6].text = f"{total_stats.get('Other', 0.0):.2f}"
+                    if len(cells) > 7:
+                        total_sum = sum(total_stats.values())
+                        cells[7].text = f"{total_sum:.2f}"
+                    
+                    filled_rows += 1
+                    logger.info(f"✅ 填充{first_cell}行完成")
+                
+                elif first_cell == "#Int":
+                    # 跳过#Int行，不处理
+                    logger.info(f"⏭️  跳过{first_cell}行")
 
-            logger.info(f"碳数分析表格填充完成，共填充 {filled_rows} 行")
+            logger.info(f"现有行填充完成，共填充 {filled_rows} 行")
+            
         except Exception as e:
-            logger.error(f"填充碳数分析表格失败: {str(e)}")
+            logger.error(f"填充现有碳数行失败: {str(e)}")
             import traceback
             logger.error(f"详细错误信息: {traceback.format_exc()}")
 
@@ -395,12 +546,8 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             logger.error(f"计算族组成统计失败: {str(e)}")
             return {}
 
-    def _calculate_carbon_number_statistics(self):
-        """计算碳数统计（保留原有方法以备兼容）"""
-        return self._calculate_enhanced_carbon_statistics()
-
-    def _calculate_enhanced_carbon_statistics(self):
-        """计算增强的碳数统计"""
+    def _calculate_carbon_distribution_by_secondary_category(self):
+        """根据物质类别（二级分类）计算各碳数下各分类的质量占比"""
         try:
             if self.analysis_results is None:
                 return {}
@@ -408,22 +555,65 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             # 查找相关列
             carbon_column = self._find_column(['碳数', 'Carbon Number', 'C数'])
             area_column = self._find_column(['峰面积', 'Peak Area', '面积'])
-            mass_column = self._find_column(['质量百分比', 'Mass %', 'm%'])
-            volume_column = self._find_column(['体积百分比', 'Volume %', 'v%'])
+            correction_factor_column = self._find_column(['质量校正因子', 'Mass Correction Factor', '校正因子'])
+            secondary_category_column = self._find_column(['物质类别（二级分类）', '物质类别_二级', '二级分类'])
             
-            logger.info(f"找到的列: 碳数={carbon_column}, 面积={area_column}, 质量={mass_column}, 体积={volume_column}")
+            logger.info(f"找到的列: 碳数={carbon_column}, 面积={area_column}, 校正因子={correction_factor_column}, 二级分类={secondary_category_column}")
 
-            if carbon_column is None:
-                logger.warning("未找到碳数列")
+            if not all([carbon_column, area_column, secondary_category_column]):
+                logger.warning("缺少必需的列，无法计算碳数分布")
                 return {}
 
-            stats = {}
+            # 定义二级分类到PONA分类的映射
+            category_mapping = {
+                '正构烷烃': 'nP',
+                '异构烷烃': 'iP',
+                '链烯烃': 'O',
+                '环烯烃': 'O',
+                '环烷烃': 'N',
+                '烷基苯': 'A',
+                '一环芳烃': 'A',
+                '多环芳烃': 'A',
+                '醇类': 'Other',
+                '酮类': 'Other',
+                '酚类': 'Other',
+                '醛类': 'Other',
+                '酯类': 'Other',
+                '酸类': 'Other',
+                '腈类': 'Other',
+                '吡咯类': 'Other',
+                '苯胺类': 'Other',
+                '吡啶类': 'Other',
+                '硫醇类': 'Other',
+                '炔类': 'Other',
+                '其他化合物': 'Other'
+            }
+
+            # 计算各化合物的质量
+            masses = []
+            for _, row in self.analysis_results.iterrows():
+                area = pd.to_numeric(row.get(area_column, 0), errors='coerce')
+                correction_factor = pd.to_numeric(row.get(correction_factor_column, 1), errors='coerce') if correction_factor_column else 1.0
+                
+                if pd.isna(area) or pd.isna(correction_factor):
+                    masses.append(0.0)
+                else:
+                    masses.append(area * correction_factor)
             
-            # 按碳数分组统计
+            self.analysis_results['计算质量'] = masses
+            total_mass = sum(masses) if masses else 1.0  # 避免除零错误
+            
+            logger.info(f"总质量: {total_mass}")
+
+            # 按碳数和分类统计
+            carbon_stats = {}
+            
             for _, row in self.analysis_results.iterrows():
                 carbon_num = row.get(carbon_column)
+                secondary_category = row.get(secondary_category_column)
+                mass = row.get('计算质量', 0.0)
                 
-                if pd.isna(carbon_num):
+                if pd.isna(carbon_num) or pd.isna(secondary_category) or mass <= 0:
                     continue
                     
                 try:
@@ -431,58 +621,100 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 except (ValueError, TypeError):
                     continue
                 
-                if carbon_num not in stats:
-                    stats[carbon_num] = {
-                        'count': 0,
-                        'mass_percent': 0.0,
-                        'volume_percent': 0.0,
-                        'areas': [],  # 存储所有峰面积用于计算min/max
-                        'min_area': 0.0,
-                        'max_area': 0.0
+                # 映射二级分类到PONA分类
+                pona_category = category_mapping.get(str(secondary_category).strip(), 'Other')
+                
+                if carbon_num not in carbon_stats:
+                    carbon_stats[carbon_num] = {
+                        'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
                     }
                 
-                stats[carbon_num]['count'] += 1
-                
-                # 收集峰面积数据
-                if area_column:
-                    area_val = pd.to_numeric(row[area_column], errors='coerce')
-                    if not pd.isna(area_val):
-                        stats[carbon_num]['areas'].append(area_val)
-                
-                # 累加质量百分比
-                if mass_column:
-                    mass_val = pd.to_numeric(row[mass_column], errors='coerce')
-                    if not pd.isna(mass_val):
-                        stats[carbon_num]['mass_percent'] += mass_val
-                
-                # 累加体积百分比
-                if volume_column:
-                    volume_val = pd.to_numeric(row[volume_column], errors='coerce')
-                    if not pd.isna(volume_val):
-                        stats[carbon_num]['volume_percent'] += volume_val
+                # 计算质量百分比
+                mass_percent = (mass / total_mass) * 100
+                carbon_stats[carbon_num][pona_category] += mass_percent
 
-            # 计算每个碳数的峰面积范围
-            for carbon_num in stats:
-                areas = stats[carbon_num]['areas']
-                if areas:
-                    stats[carbon_num]['min_area'] = min(areas)
-                    stats[carbon_num]['max_area'] = max(areas)
-                else:
-                    stats[carbon_num]['min_area'] = 0.0
-                    stats[carbon_num]['max_area'] = 0.0
-                
-                # 移除临时的areas列表
-                del stats[carbon_num]['areas']
+            logger.info(f"计算完成，共有 {len(carbon_stats)} 个碳数的分布数据")
+            for carbon_num, data in carbon_stats.items():
+                logger.info(f"  C{carbon_num}: {data}")
 
-            logger.info(f"计算完成，共有 {len(stats)} 个碳数的统计数据")
-            for carbon_num, data in stats.items():
-                logger.info(f"  C{carbon_num}: 数量={data['count']}, 面积范围={data['min_area']:.2f}-{data['max_area']:.2f}")
-
-            return stats
+            return carbon_stats
         except Exception as e:
-            logger.error(f"计算增强碳数统计失败: {str(e)}")
+            logger.error(f"计算碳数分布失败: {str(e)}")
             import traceback
             logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return {}
+
+    def _calculate_total_distribution_by_secondary_category(self):
+        """计算总的分类分布"""
+        try:
+            if self.analysis_results is None:
+                return {}
+
+            # 查找相关列
+            area_column = self._find_column(['峰面积', 'Peak Area', '面积'])
+            correction_factor_column = self._find_column(['质量校正因子', 'Mass Correction Factor', '校正因子'])
+            secondary_category_column = self._find_column(['物质类别（二级分类）', '物质类别_二级', '二级分类'])
+            
+            if not all([area_column, secondary_category_column]):
+                logger.warning("缺少必需的列，无法计算总分布")
+                return {}
+
+            # 定义二级分类到PONA分类的映射
+            category_mapping = {
+                '正构烷烃': 'nP',
+                '异构烷烃': 'iP',
+                '链烯烃': 'O',
+                '环烯烃': 'O',
+                '环烷烃': 'N',
+                '烷基苯': 'A',
+                '一环芳烃': 'A',
+                '多环芳烃': 'A',
+                '醇类': 'Other',
+                '酮类': 'Other',
+                '酚类': 'Other',
+                '醛类': 'Other',
+                '酯类': 'Other',
+                '酸类': 'Other',
+                '腈类': 'Other',
+                '吡咯类': 'Other',
+                '苯胺类': 'Other',
+                '吡啶类': 'Other',
+                '硫醇类': 'Other',
+                '炔类': 'Other',
+                '其他化合物': 'Other'
+            }
+
+            # 计算各化合物的质量
+            total_mass_by_category = {
+                'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
+            }
+            
+            total_mass = 0.0
+            
+            for _, row in self.analysis_results.iterrows():
+                area = pd.to_numeric(row.get(area_column, 0), errors='coerce')
+                correction_factor = pd.to_numeric(row.get(correction_factor_column, 1), errors='coerce') if correction_factor_column else 1.0
+                secondary_category = row.get(secondary_category_column)
+                
+                if pd.isna(area) or pd.isna(correction_factor) or pd.isna(secondary_category):
+                    continue
+                
+                mass = area * correction_factor
+                total_mass += mass
+                
+                # 映射二级分类到PONA分类
+                pona_category = category_mapping.get(str(secondary_category).strip(), 'Other')
+                total_mass_by_category[pona_category] += mass
+
+            # 计算百分比
+            if total_mass > 0:
+                for category in total_mass_by_category:
+                    total_mass_by_category[category] = (total_mass_by_category[category] / total_mass) * 100
+
+            logger.info(f"总分布计算完成: {total_mass_by_category}")
+            return total_mass_by_category
+        except Exception as e:
+            logger.error(f"计算总分布失败: {str(e)}")
             return {}
 
     def _populate_qualitative_analysis_table(self, table):
