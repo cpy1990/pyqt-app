@@ -31,9 +31,14 @@ class BaseReportGenerator(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.standard_library_data = None
-        self.analysis_results = None
         self.current_sample_id = None
+        self.analysis_results = None
+        self.standard_library_data = None
+        self.original_results_data = None  # 保存原始数据的引用
+        self.data_processor = None  # 数据处理器引用
+        
+        # 共享资源
+        self._shared_chart_path = None  # 共享的图表路径（由协调器设置）
 
     def set_current_sample_id(self, sample_id):
         """设置当前样品ID"""
@@ -44,7 +49,31 @@ class BaseReportGenerator(QObject):
         """设置分析数据"""
         self.analysis_results = analysis_results
         self.standard_library_data = standard_library_data
+        
+        # 保存原始数据的副本，用于获取碳氢含量等原始值
+        if analysis_results is not None:
+            self.original_results_data = analysis_results.copy()
+        else:
+            self.original_results_data = None
+            
         logger.info(f"设置分析数据，共 {len(analysis_results)} 行数据")
+
+    def set_data_processor(self, data_processor):
+        """
+        设置数据处理器
+        
+        Args:
+            data_processor (PONADataProcessor): 数据处理器实例
+        """
+        self.data_processor = data_processor
+        
+        # 从数据处理器获取数据
+        if data_processor:
+            self.original_results_data = data_processor.get_original_results()
+            self.analysis_results = data_processor.get_processed_results()
+            self.standard_library_data = data_processor.get_standard_library_data()
+            logger.info(f"从数据处理器设置分析数据，原始数据 {len(self.original_results_data) if self.original_results_data is not None else 0} 行，"
+                       f"处理后数据 {len(self.analysis_results) if self.analysis_results is not None else 0} 行")
 
     def _get_sample_info(self):
         """从当前分析环境中获取样品信息（公共逻辑）"""
@@ -212,8 +241,13 @@ class BaseReportGenerator(QObject):
             return []
 
     def _generate_pona_chart(self, output_dir=None):
-        """生成PONA分类柱状图（公共逻辑）"""
+        """生成PONA分类柱状图（公共逻辑）- 支持共享图表"""
         try:
+            # 如果有共享图表路径，直接使用
+            if self._shared_chart_path and os.path.exists(self._shared_chart_path):
+                logger.info(f"🔗 使用共享图表: {self._shared_chart_path}")
+                return self._shared_chart_path
+            
             logger.info("开始生成PONA分类柱状图")
 
             if self.analysis_results is None or len(self.analysis_results) == 0:
@@ -265,14 +299,17 @@ class BaseReportGenerator(QObject):
                 return None
 
             if output_dir is None:
-                output_dir = tempfile.gettempdir()
-
+                output_dir = "resources"
+            
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             chart_filename = f"pona_chart_{timestamp}.png"
             chart_path = os.path.join(output_dir, chart_filename)
-
+            
             success = self._create_pona_chart(chart_data, chart_path, retention_time_col, peak_area_col)
-
+            
             if success and os.path.exists(chart_path):
                 logger.info(f"PONA图表生成成功: {chart_path}")
                 return chart_path
@@ -282,6 +319,159 @@ class BaseReportGenerator(QObject):
 
         except Exception as e:
             logger.error(f"生成PONA图表时发生错误: {str(e)}")
+            return None
+
+    def _generate_composition_distribution_chart(self, output_dir=None):
+        """生成族组成条形分布图（基于碳数分布的PONA分类图）"""
+        try:
+            logger.info("开始生成族组成条形分布图")
+
+            if self.analysis_results is None or len(self.analysis_results) == 0:
+                logger.warning("没有分析结果数据，无法生成族组成条形分布图")
+                return None
+
+            # 计算碳数分布数据（基于二级分类）
+            carbon_distribution_stats = self._calculate_carbon_distribution_by_secondary_category()
+            
+            if not carbon_distribution_stats:
+                logger.warning("没有碳数分布数据，无法生成族组成条形分布图")
+                return None
+
+            # 设置中文字体
+            import matplotlib.pyplot as plt
+            import matplotlib.font_manager as fm
+            import platform
+            
+            system = platform.system()
+            if system == "Darwin":  # macOS
+                chinese_fonts = ['PingFang SC', 'Hiragino Sans GB', 'STHeiti', 'Arial Unicode MS']
+            elif system == "Windows":
+                chinese_fonts = ['SimHei', 'Microsoft YaHei', 'SimSun']
+            else:  # Linux
+                chinese_fonts = ['WenQuanYi Micro Hei', 'DejaVu Sans']
+            
+            # 查找可用字体
+            available_font = None
+            for font_name in chinese_fonts:
+                try:
+                    font_files = fm.findSystemFonts()
+                    for font_file in font_files:
+                        try:
+                            font_prop = fm.FontProperties(fname=font_file)
+                            if font_name.lower() in font_prop.get_name().lower():
+                                available_font = font_name
+                                break
+                        except:
+                            continue
+                    if available_font:
+                        break
+                except:
+                    continue
+            
+            if not available_font:
+                available_font = 'Arial Unicode MS' if system == "Darwin" else 'DejaVu Sans'
+            
+            plt.rcParams['font.sans-serif'] = [available_font, 'Arial', 'DejaVu Sans']
+            plt.rcParams['axes.unicode_minus'] = False
+            plt.rcParams['font.size'] = 10
+
+            # 准备数据
+            carbon_numbers = list(range(2, 16))  # C2-C15
+            categories = ['nP', 'iP', 'O', 'N', 'A']
+            
+            # 定义颜色
+            colors = {
+                'nP': '#2E8B57',    # 深绿色 (正构烷烃)
+                'iP': '#90EE90',    # 浅绿色 (异构烷烃)
+                'O': '#FFD700',     # 黄色 (烯烃)
+                'N': '#4169E1',     # 蓝色 (环烷烃)
+                'A': '#DC143C'      # 红色 (芳烃)
+            }
+            
+            # 组织数据
+            data = {category: [] for category in categories}
+            for carbon_num in carbon_numbers:
+                stats = carbon_distribution_stats.get(carbon_num, {})
+                for category in categories:
+                    data[category].append(stats.get(category, 0.0))
+            
+            # 创建图表
+            fig, ax = plt.subplots(figsize=(14, 8))
+            
+            # 设置柱子宽度和位置
+            bar_width = 0.15
+            x_positions = range(len(carbon_numbers))
+            
+            # 绘制每个类别的柱子
+            for i, category in enumerate(categories):
+                x_offset = [x + (i - 2) * bar_width for x in x_positions]
+                bars = ax.bar(x_offset, data[category], bar_width, 
+                             color=colors[category], label=category, alpha=0.8)
+                
+                # 在柱子上方添加数值标签（只显示大于0.5的值）
+                for j, (x, value) in enumerate(zip(x_offset, data[category])):
+                    if value > 0.5:  # 只标注大于0.5%的值
+                        ax.text(x, value + max(max(data[cat]) for cat in categories) * 0.01, f'{value:.1f}', 
+                               ha='center', va='bottom', fontsize=8)
+
+            # 设置标题和标签
+            ax.set_title('族组成条形分布图', fontsize=16, fontweight='bold', pad=20)
+            ax.set_xlabel('碳数', fontsize=14, fontweight='bold')
+            ax.set_ylabel('含量(m%)', fontsize=14, fontweight='bold')
+            
+            # 设置x轴标签
+            ax.set_xticks(x_positions)
+            ax.set_xticklabels([str(i) for i in carbon_numbers])
+            
+            # 设置y轴范围，确保显示所有数据
+            max_value = max(max(data[cat]) for cat in categories) if any(data[cat] for cat in categories) else 1
+            if max_value > 0:
+                ax.set_ylim(0, max_value * 1.15)
+            
+            # 添加网格
+            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_axisbelow(True)
+            
+            # 添加图例
+            legend_labels = {
+                'nP': '正构烷烃',
+                'iP': '异构烷烃', 
+                'O': '烯烃',
+                'N': '环烷烃',
+                'A': '芳烃'
+            }
+            handles = [plt.Rectangle((0,0),1,1, facecolor=colors[cat], alpha=0.8) for cat in categories]
+            labels = [legend_labels[cat] for cat in categories]
+            ax.legend(handles, labels, loc='upper right', fontsize=10)
+            
+            # 调整布局
+            plt.tight_layout()
+
+            # 生成输出文件名
+            if output_dir is None:
+                output_dir = "resources"
+            
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            chart_filename = f"composition_distribution_{timestamp}.png"
+            chart_path = os.path.join(output_dir, chart_filename)
+            
+            # 保存图表
+            plt.savefig(chart_path, dpi=300, bbox_inches='tight', 
+                       facecolor='white', edgecolor='none')
+            plt.close()
+            
+            logger.info(f"族组成条形分布图已保存到: {chart_path}")
+            logger.info(f"族组成条形分布图生成成功: {chart_path}")
+            
+            return chart_path
+
+        except Exception as e:
+            logger.error(f"生成族组成条形分布图失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
             return None
 
     def _create_pona_chart(self, chart_data, output_path, retention_time_col, peak_area_col):
@@ -378,15 +568,25 @@ class BaseReportGenerator(QObject):
             chart_inserted = False
 
             # 方法1: 查找特定的占位符
+            placeholder_patterns = [
+                "#色谱柱图片占位符#",
+                "#族组成条形分布图#",
+                "#PONA分类图表#",
+                "#图表占位符#"
+            ]
+            
             for paragraph in doc.paragraphs:
-                if "#色谱柱图片占位符#" in paragraph.text:
-                    logger.info(f"找到图片占位符: {paragraph.text}")
-                    paragraph.clear()
-                    run = paragraph.add_run()
-                    run.add_picture(chart_path, width=Inches(6.5))
-                    paragraph.alignment = 1
-                    logger.info("图表已成功替换占位符")
-                    chart_inserted = True
+                for pattern in placeholder_patterns:
+                    if pattern in paragraph.text:
+                        logger.info(f"找到图片占位符: {pattern}")
+                        paragraph.clear()
+                        run = paragraph.add_run()
+                        run.add_picture(chart_path, width=Inches(6.5))
+                        paragraph.alignment = 1
+                        logger.info("图表已成功替换占位符")
+                        chart_inserted = True
+                        break
+                if chart_inserted:
                     break
 
             # 方法2: 查找包含图片关键词的段落

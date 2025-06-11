@@ -18,6 +18,7 @@ from .logger import get_logger
 from .base_report_generator import BaseReportGenerator
 import docx
 import shutil
+from docx.shared import Inches, Pt
 
 logger = get_logger(__name__)
 
@@ -27,6 +28,19 @@ class OilCompositionReportGenerator(BaseReportGenerator):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.data_processor = None
+
+    def set_data_processor(self, data_processor):
+        """设置数据处理器（新架构支持）"""
+        self.data_processor = data_processor
+        logger.info("数据处理器已设置")
+        
+        if data_processor is not None:
+            # 获取处理后的数据
+            self.analysis_results = data_processor.get_processed_results()
+            self.standard_library_data = data_processor.get_standard_library_data()
+            logger.info(f"从数据处理器获取数据：分析结果={len(self.analysis_results) if self.analysis_results is not None else 0}行，"
+                       f"标准库={len(self.standard_library_data) if self.standard_library_data is not None else 0}行")
 
     def generate_word_report(self, output_path=None):
         """
@@ -74,18 +88,35 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             # 处理文档中的表格
             self._process_document_tables(doc, sample_info)
 
-            # 生成并插入PONA分类图表（使用基类方法）
-            try:
-                chart_output_dir = os.path.dirname(output_path)
-                chart_path = self._generate_pona_chart(chart_output_dir)
+            # 生成并插入图表
+            logger.info("开始生成和插入图表")
+            chart_output_dir = os.path.dirname(output_path) or "resources"
+            
+            # 1. 生成并插入PONA分类图表（色谱峰状图）
+            logger.info("生成PONA分类图表（色谱峰状图）")
+            
+            # 检查是否有共享图表可用
+            if hasattr(self, '_shared_chart_path') and self._shared_chart_path and os.path.exists(self._shared_chart_path):
+                logger.info(f"🔗 使用共享色谱峰状图: {self._shared_chart_path}")
+                chromatogram_chart_path = self._shared_chart_path
+            else:
+                chromatogram_chart_path = self._generate_pona_chart(chart_output_dir)
 
-                if chart_path and os.path.exists(chart_path):
-                    self._insert_chart_into_document(doc, chart_path)
-                    logger.info("PONA分类图表插入成功")
-                else:
-                    logger.warning("图表生成失败，跳过图表插入")
-            except Exception as e:
-                logger.error(f"生成或插入图表失败: {str(e)}")
+            if chromatogram_chart_path and os.path.exists(chromatogram_chart_path):
+                self._insert_chart_into_document(doc, chromatogram_chart_path)
+                logger.info("PONA分类图表插入成功")
+            else:
+                logger.warning("色谱峰状图生成失败，跳过插入")
+            
+            # 2. 生成并插入族组成条形分布图
+            logger.info("生成族组成条形分布图")
+            composition_chart_path = self._generate_composition_distribution_chart(chart_output_dir)
+            
+            if composition_chart_path and os.path.exists(composition_chart_path):
+                self._insert_composition_chart_into_document(doc, composition_chart_path)
+                logger.info("族组成条形分布图插入成功")
+            else:
+                logger.warning("族组成条形分布图生成失败，跳过插入")
 
             # 保存文档
             doc.save(output_path)
@@ -147,6 +178,9 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 elif first_cell_text == "碳数" or "carbon" in first_cell_text.lower():
                     logger.info(f"表格 {i + 1} 识别为碳数分析表格")
                     self._populate_carbon_number_table(table)
+                elif "物性计算结果" in first_cell_text or any(keyword in first_cell_text for keyword in ["研究法辛烷值", "马达法辛烷值", "密度", "芳潜含量"]):
+                    logger.info(f"表格 {i + 1} 识别为物性计算结果表格")
+                    self._populate_physical_properties_table(table)
                 elif "签发" in first_cell_text:
                     logger.info(f"表格 {i + 1} 识别为报告签发信息表格")
                     self._populate_signature_table(table, sample_info)
@@ -431,8 +465,9 @@ class OilCompositionReportGenerator(BaseReportGenerator):
     def _process_general_table(self, table):
         """处理一般表格，替换占位符"""
         try:
-            # 更全面地检查表格内容，识别定性分析结果表格
+            # 更全面地检查表格内容，识别特殊表格类型
             is_qualitative_table = False
+            is_physical_properties_table = False
             table_text = ""
             
             # 检查表格的所有文本内容
@@ -441,14 +476,23 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                     cell_text = cell.text.strip()
                     table_text += cell_text + " "
                     
-                    # 检查多种可能的表格标识
+                    # 检查定性分析结果表格标识
                     if any(keyword in cell_text for keyword in [
                         "定性分析结果", "定性分析", "样品最小碳数", "样品最大碳数", 
                         "参考峰数量", "定性峰数量", "未识别峰", "峰面积占比"
                     ]):
                         is_qualitative_table = True
                         break
-                if is_qualitative_table:
+                    
+                    # 检查物性计算结果表格标识
+                    if any(keyword in cell_text for keyword in [
+                        "研究法辛烷值", "马达法辛烷值", "密度", "芳潜含量", 
+                        "碳元素含量", "氢元素含量", "碳氢比", "RON", "MON"
+                    ]):
+                        is_physical_properties_table = True
+                        break
+                
+                if is_qualitative_table or is_physical_properties_table:
                     break
             
             logger.info(f"表格内容预览: {table_text[:100]}...")
@@ -456,6 +500,9 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             if is_qualitative_table:
                 logger.info("✅ 识别为定性分析结果表格，开始填充统计数据")
                 self._populate_qualitative_analysis_table(table)
+            elif is_physical_properties_table:
+                logger.info("✅ 识别为物性计算结果表格，开始填充物性数据")
+                self._populate_physical_properties_table(table)
             else:
                 logger.info("📝 识别为普通表格，处理占位符")
                 # 处理其他一般表格的占位符
@@ -930,6 +977,340 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             logger.error(f"详细错误信息: {traceback.format_exc()}")
             return {}
 
+    def _populate_physical_properties_table(self, table):
+        """填充物性计算结果表格"""
+        try:
+            logger.info("开始填充物性计算结果表格")
+            
+            if self.analysis_results is None:
+                logger.warning("没有分析结果数据，跳过物性计算结果表格填充")
+                return
+
+            # 计算物性参数
+            physical_properties = self._calculate_physical_properties()
+            logger.info(f"计算得到的物性参数: {physical_properties}")
+            
+            # 定义物性参数映射
+            property_mapping = {
+                "研究法辛烷值(RON)": physical_properties.get("ron", ""),
+                "马达法辛烷值(MON)": physical_properties.get("mon", ""),
+                "密度(g/cm³)": physical_properties.get("density", ""),
+                "芳潜含量(m%)": physical_properties.get("aromatic_potential", ""),
+                "碳元素含量(C, m%)": physical_properties.get("carbon_content", ""),
+                "氢元素含量(H, m%)": physical_properties.get("hydrogen_content", ""),
+                "碳氢比计算值": physical_properties.get("carbon_hydrogen_ratio", "")
+            }
+            
+            # 打印表格结构用于调试
+            logger.info(f"物性表格行数: {len(table.rows)}")
+            for i, row in enumerate(table.rows):
+                row_text = [cell.text.strip() for cell in row.cells]
+                logger.info(f"第{i+1}行: {row_text}")
+            
+            # 遍历表格，根据内容填充数据
+            filled_count = 0
+            for i, row in enumerate(table.rows):
+                cells = row.cells
+                
+                # 处理左侧的参数（第0列和第1列）
+                if len(cells) >= 2:
+                    property_name = cells[0].text.strip()
+                    logger.info(f"检查左侧物性参数: '{property_name}'")
+                    
+                    # 查找匹配的物性参数
+                    matched = False
+                    for key, value in property_mapping.items():
+                        if key in property_name or property_name in key:
+                            old_value = cells[1].text.strip()
+                            cells[1].text = str(value)
+                            filled_count += 1
+                            matched = True
+                            logger.info(f"✅ 填充左侧物性参数 '{property_name}': '{old_value}' -> '{value}'")
+                            break
+                    
+                    if not matched:
+                        # 如果没有直接匹配，尝试关键词匹配
+                        if any(keyword in property_name for keyword in ["研究法", "RON"]):
+                            cells[1].text = str(physical_properties.get("ron", ""))
+                            filled_count += 1
+                            logger.info(f"✅ 通过关键词匹配填充RON: '{cells[1].text}'")
+                        elif any(keyword in property_name for keyword in ["马达法", "MON"]):
+                            cells[1].text = str(physical_properties.get("mon", ""))
+                            filled_count += 1
+                            logger.info(f"✅ 通过关键词匹配填充MON: '{cells[1].text}'")
+                        elif "密度" in property_name:
+                            cells[1].text = str(physical_properties.get("density", ""))
+                            filled_count += 1
+                            logger.info(f"✅ 通过关键词匹配填充密度: '{cells[1].text}'")
+                        elif "芳潜" in property_name:
+                            cells[1].text = str(physical_properties.get("aromatic_potential", ""))
+                            filled_count += 1
+                            logger.info(f"✅ 通过关键词匹配填充芳潜含量: '{cells[1].text}'")
+                
+                # 处理右侧的参数（第2列和第3列）
+                if len(cells) >= 4:
+                    property_name_right = cells[2].text.strip()
+                    logger.info(f"检查右侧物性参数: '{property_name_right}'")
+                    
+                    # 只处理非空的参数名称
+                    if property_name_right and property_name_right != '':
+                        # 查找匹配的物性参数
+                        matched_right = False
+                        for key, value in property_mapping.items():
+                            if key in property_name_right or property_name_right in key:
+                                old_value = cells[3].text.strip()
+                                if value != "":  # 只填充有值的数据
+                                    cells[3].text = str(value)
+                                    filled_count += 1
+                                    matched_right = True
+                                    logger.info(f"✅ 填充右侧物性参数 '{property_name_right}': '{old_value}' -> '{value}'")
+                                break
+                        
+                        if not matched_right:
+                            # 如果没有直接匹配，尝试关键词匹配
+                            if "碳元素" in property_name_right or "碳含量" in property_name_right:
+                                carbon_value = physical_properties.get("carbon_content", "")
+                                if carbon_value != "":
+                                    cells[3].text = str(carbon_value)
+                                    filled_count += 1
+                                    logger.info(f"✅ 通过关键词匹配填充碳元素含量: '{carbon_value}'")
+                            elif "氢元素" in property_name_right or "氢含量" in property_name_right:
+                                hydrogen_value = physical_properties.get("hydrogen_content", "")
+                                if hydrogen_value != "":
+                                    cells[3].text = str(hydrogen_value)
+                                    filled_count += 1
+                                    logger.info(f"✅ 通过关键词匹配填充氢元素含量: '{hydrogen_value}'")
+                            elif "碳氢比" in property_name_right:
+                                ratio_value = physical_properties.get("carbon_hydrogen_ratio", "")
+                                if ratio_value != "":
+                                    cells[3].text = str(ratio_value)
+                                    filled_count += 1
+                                    logger.info(f"✅ 通过关键词匹配填充碳氢比: '{ratio_value}'")
+
+            logger.info(f"物性计算结果表格填充完成，共填充 {filled_count} 个参数")
+        except Exception as e:
+            logger.error(f"填充物性计算结果表格失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+    def _calculate_physical_properties(self):
+        """计算物性参数"""
+        try:
+            if self.analysis_results is None:
+                return {}
+
+            # 查找相关列
+            mass_percent_column = self._find_column(['质量百分比(m%)', '质量百分比', 'Mass Percent'])
+            ron_column = self._find_column(['RON', '研究法辛烷值'])
+            mon_column = self._find_column(['MON', '马达法辛烷值'])
+            density_column = self._find_column(['密度（g/cm3）', '密度', 'Density'])
+            aromatic_potential_column = self._find_column(['芳潜转化系数', '芳潜系数', 'Aromatic Potential'])
+            carbon_content_column = self._find_column(['样品碳含量(C%)', '碳含量', 'Carbon Content'])
+            hydrogen_content_column = self._find_column(['样品氢含量(H%)', '氢含量', 'Hydrogen Content'])
+            
+            logger.info(f"找到的列: 质量百分比={mass_percent_column}, RON={ron_column}, MON={mon_column}, "
+                       f"密度={density_column}, 芳潜={aromatic_potential_column}, "
+                       f"碳含量={carbon_content_column}, 氢含量={hydrogen_content_column}")
+
+            # 筛选有效数据行
+            valid_rows = []
+            for idx, row in self.analysis_results.iterrows():
+                # 检查是否有匹配的化合物
+                match_result = str(row.get('匹配结果', '')).strip()
+                match_status = str(row.get('匹配状态', '')).strip()
+                
+                # 有效行条件：有匹配结果且匹配状态为成功
+                if (match_result and match_result != '' and match_result != '请选择...' and
+                    match_status in ['匹配成功', '匹配完成', '参考峰', '校正匹配成功']):
+                    valid_rows.append(idx)
+            
+            if not valid_rows:
+                logger.warning("没有找到有效的匹配数据行")
+                return {}
+            
+            logger.info(f"找到 {len(valid_rows)} 行有效数据")
+
+            # 计算加权平均值
+            properties = {}
+            
+            # 1. 计算研究法辛烷值(RON) - 基于质量百分比的加权平均
+            if mass_percent_column and ron_column:
+                total_weight = 0.0
+                weighted_ron = 0.0
+                
+                for idx in valid_rows:
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    ron_value = pd.to_numeric(self.analysis_results.loc[idx, ron_column], errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(ron_value) and mass_percent > 0:
+                        weighted_ron += ron_value * mass_percent
+                        total_weight += mass_percent
+                
+                if total_weight > 0:
+                    properties['ron'] = f"{(weighted_ron / total_weight):.2f}"
+                    logger.info(f"计算RON: {weighted_ron:.4f} / {total_weight:.4f} = {properties['ron']}")
+                else:
+                    properties['ron'] = ""
+                    logger.warning("无法计算RON，总权重为0")
+            else:
+                properties['ron'] = ""
+                logger.warning(f"缺少RON计算所需列: 质量百分比={mass_percent_column}, RON={ron_column}")
+
+            # 2. 计算马达法辛烷值(MON) - 基于质量百分比的加权平均
+            if mass_percent_column and mon_column:
+                total_weight = 0.0
+                weighted_mon = 0.0
+                
+                for idx in valid_rows:
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    mon_value = pd.to_numeric(self.analysis_results.loc[idx, mon_column], errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(mon_value) and mass_percent > 0:
+                        weighted_mon += mon_value * mass_percent
+                        total_weight += mass_percent
+                
+                if total_weight > 0:
+                    properties['mon'] = f"{(weighted_mon / total_weight):.2f}"
+                    logger.info(f"计算MON: {weighted_mon:.4f} / {total_weight:.4f} = {properties['mon']}")
+                else:
+                    properties['mon'] = ""
+                    logger.warning("无法计算MON，总权重为0")
+            else:
+                properties['mon'] = ""
+                logger.warning(f"缺少MON计算所需列: 质量百分比={mass_percent_column}, MON={mon_column}")
+
+            # 3. 计算密度 - 基于质量百分比的加权平均
+            if mass_percent_column and density_column:
+                total_weight = 0.0
+                weighted_density = 0.0
+                
+                for idx in valid_rows:
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    density_value = pd.to_numeric(self.analysis_results.loc[idx, density_column], errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(density_value) and mass_percent > 0:
+                        weighted_density += density_value * mass_percent
+                        total_weight += mass_percent
+                
+                if total_weight > 0:
+                    properties['density'] = f"{(weighted_density / total_weight):.4f}"
+                    logger.info(f"计算密度: {weighted_density:.6f} / {total_weight:.4f} = {properties['density']}")
+                else:
+                    properties['density'] = ""
+                    logger.warning("无法计算密度，总权重为0")
+            else:
+                properties['density'] = ""
+                logger.warning(f"缺少密度计算所需列: 质量百分比={mass_percent_column}, 密度={density_column}")
+
+            # 4. 计算芳潜含量 - 基于质量百分比的加权平均
+            if mass_percent_column and aromatic_potential_column:
+                total_weight = 0.0
+                weighted_aromatic = 0.0
+                
+                for idx in valid_rows:
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    aromatic_value = pd.to_numeric(self.analysis_results.loc[idx, aromatic_potential_column], errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(aromatic_value) and mass_percent > 0:
+                        weighted_aromatic += aromatic_value * mass_percent
+                        total_weight += mass_percent
+                
+                if total_weight > 0:
+                    properties['aromatic_potential'] = f"{(weighted_aromatic / total_weight):.2f}"
+                    logger.info(f"计算芳潜含量: {weighted_aromatic:.4f} / {total_weight:.4f} = {properties['aromatic_potential']}")
+                else:
+                    properties['aromatic_potential'] = ""
+                    logger.warning("无法计算芳潜含量，总权重为0")
+            else:
+                properties['aromatic_potential'] = ""
+                logger.warning(f"缺少芳潜含量计算所需列: 质量百分比={mass_percent_column}, 芳潜={aromatic_potential_column}")
+
+            # 5. 碳元素含量 - 优先使用原始数据，然后使用计算值
+            carbon_content_value = None
+            
+            # 首先尝试从原始的中间表格数据中获取（如果存在的话）
+            if hasattr(self, 'original_results_data') and self.original_results_data is not None:
+                # 查找原始数据中的碳含量列
+                for col in self.original_results_data.columns:
+                    if '碳' in str(col) and ('含量' in str(col) or '%' in str(col)):
+                        try:
+                            carbon_content_value = pd.to_numeric(self.original_results_data[col].iloc[0], errors='coerce')
+                            if pd.notna(carbon_content_value) and carbon_content_value > 0:
+                                logger.info(f"从原始数据获取碳元素含量: {carbon_content_value}")
+                                break
+                        except (IndexError, TypeError):
+                            continue
+            
+            # 如果原始数据中没有找到，使用当前数据
+            if carbon_content_value is None or pd.isna(carbon_content_value):
+                if carbon_content_column and valid_rows:
+                    carbon_content_value = pd.to_numeric(self.analysis_results.loc[valid_rows[0], carbon_content_column], errors='coerce')
+                    logger.info(f"从处理后数据获取碳元素含量: {carbon_content_value}")
+            
+            if pd.notna(carbon_content_value) and carbon_content_value > 0:
+                properties['carbon_content'] = f"{carbon_content_value:.2f}"
+                logger.info(f"最终碳元素含量: {properties['carbon_content']}")
+            else:
+                properties['carbon_content'] = ""
+                logger.warning("碳元素含量数据无效或为零")
+
+            # 6. 氢元素含量 - 优先使用原始数据，然后使用计算值
+            hydrogen_content_value = None
+            
+            # 首先尝试从原始的中间表格数据中获取（如果存在的话）
+            if hasattr(self, 'original_results_data') and self.original_results_data is not None:
+                # 查找原始数据中的氢含量列
+                for col in self.original_results_data.columns:
+                    if '氢' in str(col) and ('含量' in str(col) or '%' in str(col)):
+                        try:
+                            hydrogen_content_value = pd.to_numeric(self.original_results_data[col].iloc[0], errors='coerce')
+                            if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
+                                logger.info(f"从原始数据获取氢元素含量: {hydrogen_content_value}")
+                                break
+                        except (IndexError, TypeError):
+                            continue
+            
+            # 如果原始数据中没有找到，使用当前数据
+            if hydrogen_content_value is None or pd.isna(hydrogen_content_value):
+                if hydrogen_content_column and valid_rows:
+                    hydrogen_content_value = pd.to_numeric(self.analysis_results.loc[valid_rows[0], hydrogen_content_column], errors='coerce')
+                    logger.info(f"从处理后数据获取氢元素含量: {hydrogen_content_value}")
+            
+            if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
+                properties['hydrogen_content'] = f"{hydrogen_content_value:.2f}"
+                logger.info(f"最终氢元素含量: {properties['hydrogen_content']}")
+            else:
+                properties['hydrogen_content'] = ""
+                logger.warning("氢元素含量数据无效或为零")
+
+            # 7. 碳氢比计算值 - 碳元素含量/氢元素含量
+            if properties.get('carbon_content') and properties.get('hydrogen_content'):
+                try:
+                    carbon_val = float(properties['carbon_content'])
+                    hydrogen_val = float(properties['hydrogen_content'])
+                    if hydrogen_val > 0:
+                        carbon_hydrogen_ratio = carbon_val / hydrogen_val
+                        properties['carbon_hydrogen_ratio'] = f"{carbon_hydrogen_ratio:.3f}"
+                        logger.info(f"计算碳氢比: {carbon_val} / {hydrogen_val} = {properties['carbon_hydrogen_ratio']}")
+                    else:
+                        properties['carbon_hydrogen_ratio'] = ""
+                        logger.warning("氢元素含量为0，无法计算碳氢比")
+                except (ValueError, TypeError):
+                    properties['carbon_hydrogen_ratio'] = ""
+                    logger.warning("碳氢比计算失败，数据格式错误")
+            else:
+                properties['carbon_hydrogen_ratio'] = ""
+                logger.warning("缺少碳或氢元素含量，无法计算碳氢比")
+
+            logger.info(f"物性参数计算完成: {properties}")
+            return properties
+
+        except Exception as e:
+            logger.error(f"计算物性参数失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return {}
+
     def _find_column(self, possible_names):
         """查找匹配的列名"""
         if self.analysis_results is None:
@@ -940,3 +1321,66 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 if possible_name in col_name:
                     return col_name
         return None 
+
+    def _insert_composition_chart_into_document(self, doc, chart_path):
+        """将族组成条形分布图插入到Word文档中"""
+        try:
+            logger.info(f"正在将族组成条形分布图插入文档: {chart_path}")
+            
+            if not os.path.exists(chart_path):
+                logger.error(f"族组成条形分布图文件不存在: {chart_path}")
+                return
+
+            chart_inserted = False
+
+            # 查找族组成条形分布图的专用占位符
+            composition_placeholder_patterns = [
+                "#族组成条形分布图#",
+                "#族组成分布图#",
+                "#碳数分布图#",
+                "#条形分布图#"
+            ]
+            
+            for paragraph in doc.paragraphs:
+                for pattern in composition_placeholder_patterns:
+                    if pattern in paragraph.text:
+                        logger.info(f"找到族组成条形分布图占位符: {pattern}")
+                        paragraph.clear()
+                        run = paragraph.add_run()
+                        run.add_picture(chart_path, width=Inches(7))
+                        paragraph.alignment = 1  # 居中对齐
+                        logger.info("族组成条形分布图已成功替换占位符")
+                        chart_inserted = True
+                        break
+                if chart_inserted:
+                    break
+
+            # 如果没有找到专用占位符，在文档末尾添加
+            if not chart_inserted:
+                # 添加图表标题
+                chart_title_paragraph = doc.add_paragraph()
+                chart_title_run = chart_title_paragraph.add_run("图2 族组成条形分布图")
+                chart_title_run.font.size = Pt(14)
+                chart_title_run.font.bold = True
+                chart_title_paragraph.alignment = 1
+
+                # 添加图表
+                chart_paragraph = doc.add_paragraph()
+                chart_run = chart_paragraph.add_run()
+                chart_run.add_picture(chart_path, width=Inches(7))
+                chart_paragraph.alignment = 1
+
+                logger.info("族组成条形分布图已添加到文档末尾")
+                chart_inserted = True
+
+            if chart_inserted:
+                logger.info("族组成条形分布图插入成功")
+            else:
+                logger.warning("族组成条形分布图插入失败")
+
+        except Exception as e:
+            logger.error(f"插入族组成条形分布图到文档时发生错误: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+ 

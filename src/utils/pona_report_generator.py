@@ -57,6 +57,8 @@ class PONAReportGenerator(QObject):
         self.standard_library_data = None
         self.analysis_results = None
         self.current_sample_id = None  # 添加当前样品ID属性
+        self.data_processor = None  # 数据处理器实例
+        self.original_results_data = None  # 原始数据副本
 
     def set_current_sample_id(self, sample_id):
         """
@@ -67,6 +69,23 @@ class PONAReportGenerator(QObject):
         """
         self.current_sample_id = sample_id
         logger.info(f"设置当前样品ID: {sample_id}")
+
+    def set_data_processor(self, data_processor):
+        """
+        设置数据处理器（新架构兼容方法）
+        
+        Args:
+            data_processor (PONADataProcessor): 数据处理器实例
+        """
+        self.data_processor = data_processor
+        
+        # 从数据处理器获取数据
+        if data_processor:
+            self.original_results_data = data_processor.get_original_results()
+            self.analysis_results = data_processor.get_processed_results()
+            self.standard_library_data = data_processor.get_standard_library_data()
+            logger.info(f"PONA报告生成器从数据处理器设置分析数据，原始数据 {len(self.original_results_data) if self.original_results_data is not None else 0} 行，"
+                       f"处理后数据 {len(self.analysis_results) if self.analysis_results is not None else 0} 行")
 
     def load_standard_library(self, library_file_path):
         """
@@ -121,6 +140,8 @@ class PONAReportGenerator(QObject):
             
         Returns:
             bool: 是否成功提取数据
+            
+        @deprecated: 推荐使用 ReportGenerationCoordinator.process_data() 替代
         """
         try:
             self.progress_updated.emit(30, "正在提取分析结果数据...")
@@ -280,6 +301,8 @@ class PONAReportGenerator(QObject):
         
         Returns:
             bool: 是否成功补充信息
+            
+        @deprecated: 推荐使用 PONADataProcessor.process_data() 替代
         """
         try:
             self.progress_updated.emit(60, "正在从标准库匹配化合物信息...")
@@ -394,6 +417,8 @@ class PONAReportGenerator(QObject):
         
         Args:
             enriched_data: 已经匹配标准库信息的数据
+            
+        @deprecated: 推荐使用 PONADataProcessor._calculate_additional_columns() 替代
         """
         try:
             logger.info("开始计算百分比和元素含量列")
@@ -1024,9 +1049,14 @@ class PONAReportGenerator(QObject):
                 logger.info("开始生成和插入PONA分类图表")
                 self.progress_updated.emit(90, "正在生成PONA分类图表...")
 
-                # 确定图表输出目录（使用与Word文档相同的目录）
-                chart_output_dir = os.path.dirname(output_path)
-                chart_path = self._generate_pona_chart(chart_output_dir)
+                # 检查是否有共享图表可用
+                if hasattr(self, '_shared_chart_path') and self._shared_chart_path and os.path.exists(self._shared_chart_path):
+                    logger.info(f"🔗 使用共享图表: {self._shared_chart_path}")
+                    chart_path = self._shared_chart_path
+                else:
+                    # 确定图表输出目录（使用与Word文档相同的目录）
+                    chart_output_dir = os.path.dirname(output_path) or "."
+                    chart_path = self._generate_pona_chart(chart_output_dir)
 
                 if chart_path and os.path.exists(chart_path):
                     # 将图表插入到Word文档中
@@ -1856,19 +1886,26 @@ class PONAReportGenerator(QObject):
             
         Returns:
             str: 生成的报告文件路径，失败时返回None
+            
+        @deprecated: 推荐使用 ReportGenerationCoordinator 替代
         """
         try:
-            # 步骤1: 加载标准库
-            if not self.load_standard_library(library_file_path):
-                return None
+            # 优先使用数据处理器的数据
+            if self.data_processor is not None and self.analysis_results is not None:
+                logger.info("使用数据处理器提供的数据生成报告")
+            else:
+                logger.info("使用旧方式处理数据")
+                # 步骤1: 加载标准库
+                if not self.load_standard_library(library_file_path):
+                    return None
 
-            # 步骤2: 提取分析结果
-            if not self.extract_analysis_results(results_table):
-                return None
+                # 步骤2: 提取分析结果
+                if not self.extract_analysis_results(results_table):
+                    return None
 
-            # 步骤3: 从标准库匹配化合物信息
-            if not self.enrich_with_standard_library():
-                return None
+                # 步骤3: 从标准库匹配化合物信息
+                if not self.enrich_with_standard_library():
+                    return None
 
             # 步骤4: 根据报告类型生成报告
             if report_type.lower() == "word":

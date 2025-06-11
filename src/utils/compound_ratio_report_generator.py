@@ -18,6 +18,7 @@ from .logger import get_logger
 from .base_report_generator import BaseReportGenerator
 import docx
 import shutil
+from docx.shared import Inches, Pt
 
 logger = get_logger(__name__)
 
@@ -27,6 +28,19 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.data_processor = None
+
+    def set_data_processor(self, data_processor):
+        """设置数据处理器（新架构支持）"""
+        self.data_processor = data_processor
+        logger.info("数据处理器已设置")
+        
+        if data_processor is not None:
+            # 获取处理后的数据
+            self.analysis_results = data_processor.get_processed_results()
+            self.standard_library_data = data_processor.get_standard_library_data()
+            logger.info(f"从数据处理器获取数据：分析结果={len(self.analysis_results) if self.analysis_results is not None else 0}行，"
+                       f"标准库={len(self.standard_library_data) if self.standard_library_data is not None else 0}行")
 
     def generate_word_report(self, output_path=None):
         """
@@ -74,18 +88,35 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             # 处理文档中的表格
             self._process_document_tables(doc, sample_info)
 
-            # 生成并插入PONA分类图表
-            try:
-                chart_output_dir = os.path.dirname(output_path)
-                chart_path = self._generate_pona_chart(chart_output_dir)
+            # 生成并插入图表
+            logger.info("开始生成和插入图表")
+            chart_output_dir = os.path.dirname(output_path) or "resources"
+            
+            # 1. 生成并插入PONA分类图表（色谱峰状图）
+            logger.info("生成PONA分类图表（色谱峰状图）")
+            
+            # 检查是否有共享图表可用
+            if hasattr(self, '_shared_chart_path') and self._shared_chart_path and os.path.exists(self._shared_chart_path):
+                logger.info(f"🔗 使用共享色谱峰状图: {self._shared_chart_path}")
+                chromatogram_chart_path = self._shared_chart_path
+            else:
+                chromatogram_chart_path = self._generate_pona_chart(chart_output_dir)
 
-                if chart_path and os.path.exists(chart_path):
-                    self._insert_chart_into_document(doc, chart_path)
-                    logger.info("PONA分类图表插入成功")
-                else:
-                    logger.warning("图表生成失败，跳过图表插入")
-            except Exception as e:
-                logger.error(f"生成或插入图表失败: {str(e)}")
+            if chromatogram_chart_path and os.path.exists(chromatogram_chart_path):
+                self._insert_chart_into_document(doc, chromatogram_chart_path)
+                logger.info("PONA分类图表插入成功")
+            else:
+                logger.warning("色谱峰状图生成失败，跳过插入")
+            
+            # 2. 生成并插入族组成条形分布图
+            logger.info("生成族组成条形分布图")
+            composition_chart_path = self._generate_composition_distribution_chart(chart_output_dir)
+            
+            if composition_chart_path and os.path.exists(composition_chart_path):
+                self._insert_composition_chart_into_document(doc, composition_chart_path)
+                logger.info("族组成条形分布图插入成功")
+            else:
+                logger.warning("族组成条形分布图生成失败，跳过插入")
 
             # 保存文档
             doc.save(output_path)
@@ -673,5 +704,66 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 if possible_name in col_name:
                     return col_name
         return None
+
+    def _insert_composition_chart_into_document(self, doc, chart_path):
+        """将族组成条形分布图插入到Word文档中"""
+        try:
+            logger.info(f"正在将族组成条形分布图插入文档: {chart_path}")
+            
+            if not os.path.exists(chart_path):
+                logger.error(f"族组成条形分布图文件不存在: {chart_path}")
+                return
+
+            chart_inserted = False
+
+            # 查找族组成条形分布图的专用占位符
+            composition_placeholder_patterns = [
+                "#族组成条形分布图#",
+                "#族组成分布图#",
+                "#碳数分布图#",
+                "#条形分布图#"
+            ]
+            
+            for paragraph in doc.paragraphs:
+                for pattern in composition_placeholder_patterns:
+                    if pattern in paragraph.text:
+                        logger.info(f"找到族组成条形分布图占位符: {pattern}")
+                        paragraph.clear()
+                        run = paragraph.add_run()
+                        run.add_picture(chart_path, width=Inches(7))
+                        paragraph.alignment = 1  # 居中对齐
+                        logger.info("族组成条形分布图已成功替换占位符")
+                        chart_inserted = True
+                        break
+                if chart_inserted:
+                    break
+
+            # 如果没有找到专用占位符，在文档末尾添加
+            if not chart_inserted:
+                # 添加图表标题
+                chart_title_paragraph = doc.add_paragraph()
+                chart_title_run = chart_title_paragraph.add_run("图2 族组成条形分布图")
+                chart_title_run.font.size = Pt(14)
+                chart_title_run.font.bold = True
+                chart_title_paragraph.alignment = 1
+
+                # 添加图表
+                chart_paragraph = doc.add_paragraph()
+                chart_run = chart_paragraph.add_run()
+                chart_run.add_picture(chart_path, width=Inches(7))
+                chart_paragraph.alignment = 1
+
+                logger.info("族组成条形分布图已添加到文档末尾")
+                chart_inserted = True
+
+            if chart_inserted:
+                logger.info("族组成条形分布图插入成功")
+            else:
+                logger.warning("族组成条形分布图插入失败")
+
+        except Exception as e:
+            logger.error(f"插入族组成条形分布图到文档时发生错误: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
 
  
