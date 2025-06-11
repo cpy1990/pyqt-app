@@ -1,0 +1,710 @@
+"""
+PONA分析报告生成器 - 油品族组成和碳数分析报告
+
+该模块负责生成油品族组成和碳数分析报告，包括：
+1. 样品基本信息填充
+2. 色谱峰柱状图生成和插入
+3. 油品族组成分析表格
+4. 碳数分析表格
+5. 其他专用统计信息
+
+基于BaseReportGenerator基类扩展
+"""
+
+import os
+import pandas as pd
+from datetime import datetime
+from .logger import get_logger
+from .base_report_generator import BaseReportGenerator
+import docx
+import shutil
+
+logger = get_logger(__name__)
+
+
+class OilCompositionReportGenerator(BaseReportGenerator):
+    """油品族组成和碳数分析报告生成器"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+    def generate_word_report(self, output_path=None):
+        """
+        生成油品族组成和碳数分析Word报告
+        
+        Args:
+            output_path (str, optional): 输出文件路径
+            
+        Returns:
+            str: 生成的报告文件路径，失败时返回None
+        """
+        try:
+            self.progress_updated.emit(85, "正在生成油品族组成和碳数分析报告...")
+
+            if self.analysis_results is None:
+                raise ValueError("没有可生成报告的数据")
+
+            # 模板文件路径
+            template_path = os.path.join("resources", "report_template", "PONA分析报告–油品族组成和碳数分析报告.docx")
+
+            logger.info(f"使用模板文件: {template_path}")
+            if not os.path.exists(template_path):
+                raise FileNotFoundError(f"报告模板文件不存在: {template_path}")
+
+            # 如果没有指定输出路径，自动生成文件名
+            if output_path is None:
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                output_path = f"PONA油品族组成和碳数分析报告_{timestamp}.docx"
+                logger.info(f"自动生成输出路径: {output_path}")
+
+            logger.info(f"将保存报告到: {output_path}")
+
+            # 复制模板文件到输出路径
+            shutil.copy(template_path, output_path)
+            logger.info("模板文件复制成功")
+
+            # 打开复制后的文档
+            doc = docx.Document(output_path)
+            logger.info("成功打开Word文档")
+
+            # 获取样品信息（使用基类方法）
+            sample_info = self._get_sample_info()
+            logger.info(f"获取样品信息: {sample_info}")
+
+            # 处理文档中的表格
+            self._process_document_tables(doc, sample_info)
+
+            # 生成并插入PONA分类图表（使用基类方法）
+            try:
+                chart_output_dir = os.path.dirname(output_path)
+                chart_path = self._generate_pona_chart(chart_output_dir)
+
+                if chart_path and os.path.exists(chart_path):
+                    self._insert_chart_into_document(doc, chart_path)
+                    logger.info("PONA分类图表插入成功")
+                else:
+                    logger.warning("图表生成失败，跳过图表插入")
+            except Exception as e:
+                logger.error(f"生成或插入图表失败: {str(e)}")
+
+            # 保存文档
+            doc.save(output_path)
+            logger.info("文档保存成功")
+
+            logger.info(f"油品族组成和碳数分析报告生成成功: {output_path}")
+            self.progress_updated.emit(100, "油品族组成和碳数分析报告生成完成")
+            self.report_completed.emit(output_path)
+
+            return output_path
+
+        except Exception as e:
+            error_msg = f"生成油品族组成和碳数分析报告失败: {str(e)}"
+            logger.error(error_msg)
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            self.error_occurred.emit(error_msg)
+            return None
+
+    def _process_document_tables(self, doc, sample_info):
+        """处理文档中的表格"""
+        try:
+            logger.info("开始处理文档表格")
+            
+            for i, table in enumerate(doc.tables):
+                # 获取表格第一个单元格的文本以判断表格类型
+                first_cell_text = ""
+                if len(table.rows) > 0 and len(table.rows[0].cells) > 0:
+                    first_cell_text = table.rows[0].cells[0].text.strip()
+
+                logger.info(f"处理表格 {i + 1}，第一个单元格内容: '{first_cell_text}'")
+
+                # 首先检查是否是定性分析结果表格（优先级最高）
+                is_qualitative_table = False
+                table_text = ""
+                for row in table.rows:
+                    for cell in row.cells:
+                        cell_text = cell.text.strip()
+                        table_text += cell_text + " "
+                        if any(keyword in cell_text for keyword in [
+                            "样品最小碳数", "样品最大碳数", "参考峰数量", "定性峰数量", 
+                            "未识别峰", "峰面积占比", "定性分析结果"
+                        ]):
+                            is_qualitative_table = True
+                            break
+                    if is_qualitative_table:
+                        break
+
+                # 判断表格类型并进行相应处理
+                if is_qualitative_table:
+                    logger.info(f"表格 {i + 1} 识别为定性分析结果表格")
+                    self._populate_qualitative_analysis_table(table)
+                elif "基本信息" in first_cell_text or "样品信息" in first_cell_text:
+                    logger.info(f"表格 {i + 1} 识别为基本信息表格")
+                    self._populate_sample_info_table(table, sample_info)
+                elif "族组成" in first_cell_text or "composition" in first_cell_text.lower():
+                    logger.info(f"表格 {i + 1} 识别为族组成分析表格")
+                    self._populate_composition_table(table)
+                elif first_cell_text == "碳数" or "carbon" in first_cell_text.lower():
+                    logger.info(f"表格 {i + 1} 识别为碳数分析表格")
+                    self._populate_carbon_number_table(table)
+                elif "签发" in first_cell_text:
+                    logger.info(f"表格 {i + 1} 识别为报告签发信息表格")
+                    self._populate_signature_table(table, sample_info)
+                else:
+                    logger.info(f"表格 {i + 1} 识别为普通表格，替换占位符")
+                    self._process_general_table(table)
+
+            logger.info("文档表格处理完成")
+        except Exception as e:
+            logger.error(f"处理文档表格失败: {str(e)}")
+            raise
+
+    def _populate_composition_table(self, table):
+        """填充族组成分析表格"""
+        try:
+            logger.info("开始填充族组成分析表格")
+            
+            if self.analysis_results is None:
+                logger.warning("没有分析结果数据，跳过族组成分析表格填充")
+                return
+
+            # 计算族组成统计
+            composition_stats = self._calculate_composition_statistics()
+            
+            # 填充表格数据
+            for i, row in enumerate(table.rows):
+                if i == 0:  # 跳过表头
+                    continue
+                    
+                cells = row.cells
+                if len(cells) >= 4:  # 确保有足够的列
+                    # 根据行索引确定族类型
+                    if i == 1:  # 石蜡烷 (P)
+                        category = "石蜡烷"
+                    elif i == 2:  # 烯烃 (O)
+                        category = "烯烃"
+                    elif i == 3:  # 环烷烃 (N)
+                        category = "环烷烃"
+                    elif i == 4:  # 芳烃 (A)
+                        category = "芳烃"
+                    else:
+                        continue
+                    
+                    # 获取该族类的统计数据
+                    stats = composition_stats.get(category, {})
+                    
+                    # 填充数据：化合物数量、质量%、体积%
+                    if len(cells) > 1:
+                        cells[1].text = str(stats.get('count', 0))
+                    if len(cells) > 2:
+                        cells[2].text = f"{stats.get('mass_percent', 0.0):.2f}"
+                    if len(cells) > 3:
+                        cells[3].text = f"{stats.get('volume_percent', 0.0):.2f}"
+
+            logger.info("族组成分析表格填充完成")
+        except Exception as e:
+            logger.error(f"填充族组成分析表格失败: {str(e)}")
+
+    def _populate_carbon_number_table(self, table):
+        """填充碳数分析表格"""
+        try:
+            logger.info("开始填充碳数分析表格")
+            
+            if self.analysis_results is None:
+                logger.warning("没有分析结果数据，跳过碳数分析表格填充")
+                return
+
+            # 打印表格结构用于调试
+            logger.info(f"碳数表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
+            for i, row in enumerate(table.rows):
+                row_text = [cell.text.strip() for cell in row.cells]
+                logger.info(f"第{i+1}行: {row_text}")
+
+            # 计算碳数统计（增强版本）
+            carbon_stats = self._calculate_enhanced_carbon_statistics()
+            logger.info(f"计算得到的碳数统计: {carbon_stats}")
+            
+            # 遍历表格，根据第一列的碳数标识填充对应行
+            filled_rows = 0
+            for i, row in enumerate(table.rows):
+                cells = row.cells
+                if len(cells) == 0:
+                    continue
+                    
+                first_cell = cells[0].text.strip()
+                logger.info(f"处理第{i+1}行，第一列内容: '{first_cell}'")
+                
+                # 检查是否是碳数行（C3, C4, C5等）
+                if first_cell.startswith('C') and len(first_cell) >= 2:
+                    try:
+                        # 提取碳数
+                        carbon_num_str = first_cell[1:]  # 去掉'C'
+                        carbon_num = int(carbon_num_str)
+                        
+                        logger.info(f"识别到碳数: {carbon_num}")
+                        
+                        # 从统计数据中获取对应的数据
+                        if carbon_num in carbon_stats:
+                            stats = carbon_stats[carbon_num]
+                            
+                            # 填充各列数据
+                            if len(cells) > 1:  # 第2列：化合物数量
+                                old_value = cells[1].text.strip()
+                                cells[1].text = str(stats.get('count', 0))
+                                logger.info(f"  第2列(化合物数量): '{old_value}' -> '{stats.get('count', 0)}'")
+                            
+                            if len(cells) > 2:  # 第3列：最小峰面积
+                                old_value = cells[2].text.strip()
+                                cells[2].text = f"{stats.get('min_area', 0.0):.2f}"
+                                logger.info(f"  第3列(最小峰面积): '{old_value}' -> '{stats.get('min_area', 0.0):.2f}'")
+                            
+                            if len(cells) > 3:  # 第4列：最大峰面积或其他统计
+                                old_value = cells[3].text.strip()
+                                cells[3].text = f"{stats.get('max_area', 0.0):.2f}"
+                                logger.info(f"  第4列(最大峰面积): '{old_value}' -> '{stats.get('max_area', 0.0):.2f}'")
+                            
+                            filled_rows += 1
+                        else:
+                            logger.info(f"  未找到C{carbon_num}的统计数据")
+                    
+                    except (ValueError, IndexError) as e:
+                        logger.warning(f"解析碳数失败: '{first_cell}', 错误: {e}")
+                        continue
+
+            logger.info(f"碳数分析表格填充完成，共填充 {filled_rows} 行")
+        except Exception as e:
+            logger.error(f"填充碳数分析表格失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+    def _process_general_table(self, table):
+        """处理一般表格，替换占位符"""
+        try:
+            # 更全面地检查表格内容，识别定性分析结果表格
+            is_qualitative_table = False
+            table_text = ""
+            
+            # 检查表格的所有文本内容
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_text = cell.text.strip()
+                    table_text += cell_text + " "
+                    
+                    # 检查多种可能的表格标识
+                    if any(keyword in cell_text for keyword in [
+                        "定性分析结果", "定性分析", "样品最小碳数", "样品最大碳数", 
+                        "参考峰数量", "定性峰数量", "未识别峰", "峰面积占比"
+                    ]):
+                        is_qualitative_table = True
+                        break
+                if is_qualitative_table:
+                    break
+            
+            logger.info(f"表格内容预览: {table_text[:100]}...")
+            
+            if is_qualitative_table:
+                logger.info("✅ 识别为定性分析结果表格，开始填充统计数据")
+                self._populate_qualitative_analysis_table(table)
+            else:
+                logger.info("📝 识别为普通表格，处理占位符")
+                # 处理其他一般表格的占位符
+                for row in table.rows:
+                    for cell in row.cells:
+                        for paragraph in cell.paragraphs:
+                            self._replace_placeholders_in_paragraph(paragraph)
+        except Exception as e:
+            logger.error(f"处理一般表格失败: {str(e)}")
+
+    def _replace_placeholders_in_paragraph(self, paragraph):
+        """替换段落中的占位符"""
+        try:
+            text = paragraph.text
+            
+            if not text:
+                return
+
+            # 计算汇总数据
+            summary_data = self._generate_summary_statistics()
+            
+            # 常见占位符
+            placeholders = {
+                "{报告日期}": datetime.now().strftime("%Y年%m月%d日"),
+                "{化合物总数}": str(summary_data.get('化合物总数', '0')),
+                "{分析日期}": datetime.now().strftime("%Y年%m月%d日")
+            }
+
+            # 检查是否有占位符
+            has_placeholders = False
+            for placeholder in placeholders:
+                if placeholder in text:
+                    has_placeholders = True
+                    text = text.replace(placeholder, placeholders[placeholder])
+
+            # 如果有占位符，更新段落文本
+            if has_placeholders:
+                paragraph.text = text
+
+        except Exception as e:
+            logger.error(f"替换占位符失败: {str(e)}")
+
+    def _calculate_composition_statistics(self):
+        """计算族组成统计"""
+        try:
+            if self.analysis_results is None:
+                return {}
+
+            # 查找物质类别列
+            category_column = None
+            for col_name in ['物质类别（一级分类）', '物质类别_一级', '物质类别']:
+                if col_name in self.analysis_results.columns:
+                    category_column = col_name
+                    break
+
+            if category_column is None:
+                logger.warning("未找到物质类别列")
+                return {}
+
+            stats = {}
+            categories = self.analysis_results[category_column].unique()
+            
+            for category in categories:
+                if pd.isna(category) or str(category).strip() == '':
+                    continue
+                    
+                category_data = self.analysis_results[self.analysis_results[category_column] == category]
+                
+                # 计算统计数据
+                count = len(category_data)
+                mass_percent = 0.0
+                volume_percent = 0.0
+                
+                if '质量百分比(m%)' in category_data.columns:
+                    mass_percent = pd.to_numeric(category_data['质量百分比(m%)'], errors='coerce').sum()
+                
+                if '体积百分比(v%)' in category_data.columns:
+                    volume_percent = pd.to_numeric(category_data['体积百分比(v%)'], errors='coerce').sum()
+                
+                stats[category] = {
+                    'count': count,
+                    'mass_percent': mass_percent,
+                    'volume_percent': volume_percent
+                }
+
+            return stats
+        except Exception as e:
+            logger.error(f"计算族组成统计失败: {str(e)}")
+            return {}
+
+    def _calculate_carbon_number_statistics(self):
+        """计算碳数统计（保留原有方法以备兼容）"""
+        return self._calculate_enhanced_carbon_statistics()
+
+    def _calculate_enhanced_carbon_statistics(self):
+        """计算增强的碳数统计"""
+        try:
+            if self.analysis_results is None:
+                return {}
+
+            # 查找相关列
+            carbon_column = self._find_column(['碳数', 'Carbon Number', 'C数'])
+            area_column = self._find_column(['峰面积', 'Peak Area', '面积'])
+            mass_column = self._find_column(['质量百分比', 'Mass %', 'm%'])
+            volume_column = self._find_column(['体积百分比', 'Volume %', 'v%'])
+            
+            logger.info(f"找到的列: 碳数={carbon_column}, 面积={area_column}, 质量={mass_column}, 体积={volume_column}")
+
+            if carbon_column is None:
+                logger.warning("未找到碳数列")
+                return {}
+
+            stats = {}
+            
+            # 按碳数分组统计
+            for _, row in self.analysis_results.iterrows():
+                carbon_num = row.get(carbon_column)
+                
+                if pd.isna(carbon_num):
+                    continue
+                    
+                try:
+                    carbon_num = int(float(carbon_num))
+                except (ValueError, TypeError):
+                    continue
+                
+                if carbon_num not in stats:
+                    stats[carbon_num] = {
+                        'count': 0,
+                        'mass_percent': 0.0,
+                        'volume_percent': 0.0,
+                        'areas': [],  # 存储所有峰面积用于计算min/max
+                        'min_area': 0.0,
+                        'max_area': 0.0
+                    }
+                
+                stats[carbon_num]['count'] += 1
+                
+                # 收集峰面积数据
+                if area_column:
+                    area_val = pd.to_numeric(row[area_column], errors='coerce')
+                    if not pd.isna(area_val):
+                        stats[carbon_num]['areas'].append(area_val)
+                
+                # 累加质量百分比
+                if mass_column:
+                    mass_val = pd.to_numeric(row[mass_column], errors='coerce')
+                    if not pd.isna(mass_val):
+                        stats[carbon_num]['mass_percent'] += mass_val
+                
+                # 累加体积百分比
+                if volume_column:
+                    volume_val = pd.to_numeric(row[volume_column], errors='coerce')
+                    if not pd.isna(volume_val):
+                        stats[carbon_num]['volume_percent'] += volume_val
+
+            # 计算每个碳数的峰面积范围
+            for carbon_num in stats:
+                areas = stats[carbon_num]['areas']
+                if areas:
+                    stats[carbon_num]['min_area'] = min(areas)
+                    stats[carbon_num]['max_area'] = max(areas)
+                else:
+                    stats[carbon_num]['min_area'] = 0.0
+                    stats[carbon_num]['max_area'] = 0.0
+                
+                # 移除临时的areas列表
+                del stats[carbon_num]['areas']
+
+            logger.info(f"计算完成，共有 {len(stats)} 个碳数的统计数据")
+            for carbon_num, data in stats.items():
+                logger.info(f"  C{carbon_num}: 数量={data['count']}, 面积范围={data['min_area']:.2f}-{data['max_area']:.2f}")
+
+            return stats
+        except Exception as e:
+            logger.error(f"计算增强碳数统计失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return {}
+
+    def _populate_qualitative_analysis_table(self, table):
+        """填充定性分析结果表格"""
+        try:
+            logger.info("开始填充定性分析结果表格")
+            
+            if self.analysis_results is None:
+                logger.warning("没有分析结果数据，跳过定性分析结果表格填充")
+                return
+
+            # 计算定性分析统计数据
+            qualitative_stats = self._calculate_qualitative_analysis_statistics()
+            logger.info(f"计算得到的统计数据: {qualitative_stats}")
+            
+            # 定义表格字段映射（基于模板文件的实际结构）
+            field_mapping = {
+                "样品最小碳数": str(qualitative_stats.get("min_carbon_number", "")),
+                "样品最大碳数": str(qualitative_stats.get("max_carbon_number", "")),
+                "样品参考峰数量": str(qualitative_stats.get("reference_peak_count", "")),
+                "定性峰数量占比": f"{qualitative_stats.get('identified_peak_ratio', 0.0):.2f}%",
+                "未识别峰数量总计": str(qualitative_stats.get("unidentified_peak_count", "")),
+                "样品最小峰面积": f"{qualitative_stats.get('min_peak_area', 0.0):.2f}" if qualitative_stats.get('min_peak_area') else "",
+                "样品最大峰面积": f"{qualitative_stats.get('max_peak_area', 0.0):.2f}" if qualitative_stats.get('max_peak_area') else "",
+                "定性峰数量": str(qualitative_stats.get("identified_peak_count", "")),
+                "定性峰面积占比": f"{qualitative_stats.get('identified_area_ratio', 0.0):.2f}%",
+                "未识别峰面积占比": f"{qualitative_stats.get('unidentified_area_ratio', 0.0):.2f}%"
+            }
+            
+            logger.info(f"字段映射: {field_mapping}")
+            
+            # 打印表格结构用于调试
+            logger.info(f"表格行数: {len(table.rows)}")
+            for i, row in enumerate(table.rows):
+                row_text = [cell.text.strip() for cell in row.cells]
+                logger.info(f"第{i+1}行: {row_text}")
+            
+            # 遍历表格，根据内容填充数据
+            filled_count = 0
+            for i, row in enumerate(table.rows):
+                cells = row.cells
+                logger.info(f"处理第{i+1}行，共{len(cells)}列")
+                
+                # 处理左侧两列（第0列和第1列）
+                if len(cells) >= 2:
+                    field_name = cells[0].text.strip()
+                    logger.info(f"检查左侧字段: '{field_name}'")
+                    
+                    # 查找匹配的字段（精确匹配）
+                    if field_name in field_mapping:
+                        old_value = cells[1].text.strip()
+                        cells[1].text = str(field_mapping[field_name])
+                        filled_count += 1
+                        logger.info(f"✅ 填充左侧字段 '{field_name}': '{old_value}' -> '{field_mapping[field_name]}'")
+                
+                # 处理右侧两列（第2列和第3列）
+                if len(cells) >= 4:
+                    field_name_right = cells[2].text.strip()
+                    logger.info(f"检查右侧字段: '{field_name_right}'")
+                    
+                    # 查找匹配的字段（精确匹配）
+                    if field_name_right in field_mapping:
+                        old_value = cells[3].text.strip()
+                        cells[3].text = str(field_mapping[field_name_right])
+                        filled_count += 1
+                        logger.info(f"✅ 填充右侧字段 '{field_name_right}': '{old_value}' -> '{field_mapping[field_name_right]}'")
+
+            logger.info(f"定性分析结果表格填充完成，共填充 {filled_count} 个字段")
+        except Exception as e:
+            logger.error(f"填充定性分析结果表格失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
+    def _calculate_qualitative_analysis_statistics(self):
+        """计算定性分析统计数据"""
+        try:
+            if self.analysis_results is None:
+                return {}
+
+            stats = {}
+            total_peaks = len(self.analysis_results)
+            logger.info(f"开始计算定性分析统计，总峰数: {total_peaks}")
+            
+            # 查找相关列
+            carbon_column = self._find_column(['碳数', 'Carbon Number', 'C数'])
+            area_column = self._find_column(['峰面积', 'Peak Area', '面积'])
+            match_status_column = self._find_column(['匹配状态', 'Match Status', '状态'])
+            compound_name_column = self._find_column(['化合物名称', 'Compound Name', '名称', '中文名称'])
+            
+            logger.info(f"检测到的列: 碳数={carbon_column}, 面积={area_column}, 状态={match_status_column}, 化合物={compound_name_column}")
+            
+            # 1. 计算碳数范围
+            if carbon_column:
+                carbon_values = pd.to_numeric(self.analysis_results[carbon_column], errors='coerce')
+                carbon_values = carbon_values.dropna()
+                if len(carbon_values) > 0:
+                    min_carbon = int(carbon_values.min())
+                    max_carbon = int(carbon_values.max())
+                    stats["min_carbon_number"] = min_carbon
+                    stats["max_carbon_number"] = max_carbon
+                    logger.info(f"碳数范围: {min_carbon} - {max_carbon}")
+                else:
+                    stats["min_carbon_number"] = ""
+                    stats["max_carbon_number"] = ""
+                    logger.warning("未找到有效的碳数数据")
+            else:
+                stats["min_carbon_number"] = ""
+                stats["max_carbon_number"] = ""
+                logger.warning("未找到碳数列")
+            
+            # 2. 计算峰面积范围
+            if area_column:
+                area_values = pd.to_numeric(self.analysis_results[area_column], errors='coerce')
+                area_values = area_values.dropna()
+                if len(area_values) > 0:
+                    min_area = area_values.min()
+                    max_area = area_values.max()
+                    stats["min_peak_area"] = min_area  # 保存数值，不在这里格式化
+                    stats["max_peak_area"] = max_area  # 保存数值，不在这里格式化
+                    logger.info(f"峰面积范围: {min_area:.2f} - {max_area:.2f}")
+                else:
+                    stats["min_peak_area"] = 0.0
+                    stats["max_peak_area"] = 0.0
+                    logger.warning("未找到有效的峰面积数据")
+            else:
+                stats["min_peak_area"] = 0.0
+                stats["max_peak_area"] = 0.0
+                logger.warning("未找到峰面积列")
+            
+            # 3. 计算参考峰数量
+            reference_peak_count = 0
+            if match_status_column:
+                reference_peaks_mask = self.analysis_results[match_status_column] == "参考峰"
+                reference_peak_count = reference_peaks_mask.sum()
+                logger.info(f"参考峰数量: {reference_peak_count}")
+            else:
+                logger.warning("未找到匹配状态列，无法统计参考峰数量")
+            stats["reference_peak_count"] = reference_peak_count
+            
+            # 4. 计算定性峰数量（有化合物名称或匹配成功的峰）
+            identified_peak_count = 0
+            identified_peaks_mask = pd.Series([False] * len(self.analysis_results), index=self.analysis_results.index)
+            
+            if compound_name_column:
+                # 方法1: 基于化合物名称判断
+                compound_mask = (
+                    self.analysis_results[compound_name_column].notna() & 
+                    (self.analysis_results[compound_name_column] != "") &
+                    (self.analysis_results[compound_name_column] != "请选择...") &
+                    (self.analysis_results[compound_name_column] != "未匹配")
+                )
+                identified_peaks_mask = identified_peaks_mask | compound_mask
+                logger.info(f"基于化合物名称识别的峰数量: {compound_mask.sum()}")
+            
+            if match_status_column:
+                # 方法2: 基于匹配状态判断
+                status_mask = self.analysis_results[match_status_column].isin([
+                    "匹配成功", "匹配完成", "参考峰", "校正匹配成功"
+                ])
+                identified_peaks_mask = identified_peaks_mask | status_mask
+                logger.info(f"基于匹配状态识别的峰数量: {status_mask.sum()}")
+            
+            identified_peak_count = identified_peaks_mask.sum()
+            stats["identified_peak_count"] = identified_peak_count
+            logger.info(f"总定性峰数量: {identified_peak_count}")
+            
+            # 5. 计算未识别峰数量
+            unidentified_peak_count = total_peaks - identified_peak_count
+            stats["unidentified_peak_count"] = unidentified_peak_count
+            logger.info(f"未识别峰数量: {unidentified_peak_count}")
+            
+            # 6. 计算定性峰数量占比
+            if total_peaks > 0:
+                identified_peak_ratio = (identified_peak_count / total_peaks) * 100
+                stats["identified_peak_ratio"] = identified_peak_ratio
+                logger.info(f"定性峰数量占比: {identified_peak_ratio:.2f}%")
+            else:
+                stats["identified_peak_ratio"] = 0.0
+            
+            # 7. 计算峰面积占比
+            if area_column and identified_peak_count > 0:
+                total_area = pd.to_numeric(self.analysis_results[area_column], errors='coerce').sum()
+                
+                if total_area > 0:
+                    # 计算已识别峰的面积总和
+                    identified_area = pd.to_numeric(
+                        self.analysis_results.loc[identified_peaks_mask, area_column], 
+                        errors='coerce'
+                    ).sum()
+                    
+                    identified_area_ratio = (identified_area / total_area) * 100
+                    unidentified_area_ratio = 100 - identified_area_ratio
+                    
+                    stats["identified_area_ratio"] = identified_area_ratio
+                    stats["unidentified_area_ratio"] = unidentified_area_ratio
+                    logger.info(f"定性峰面积占比: {identified_area_ratio:.2f}%")
+                    logger.info(f"未识别峰面积占比: {unidentified_area_ratio:.2f}%")
+                else:
+                    stats["identified_area_ratio"] = 0.0
+                    stats["unidentified_area_ratio"] = 0.0
+                    logger.warning("总峰面积为0，无法计算面积占比")
+            else:
+                stats["identified_area_ratio"] = 0.0
+                stats["unidentified_area_ratio"] = 0.0
+                logger.warning("无法计算峰面积占比")
+
+            logger.info(f"定性分析统计数据计算完成: {stats}")
+            return stats
+            
+        except Exception as e:
+            logger.error(f"计算定性分析统计失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return {}
+
+    def _find_column(self, possible_names):
+        """查找匹配的列名"""
+        if self.analysis_results is None:
+            return None
+            
+        for col_name in self.analysis_results.columns:
+            for possible_name in possible_names:
+                if possible_name in col_name:
+                    return col_name
+        return None 

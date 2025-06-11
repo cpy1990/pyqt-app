@@ -4050,32 +4050,26 @@ class PONAResultDialog(QDialog):
         QTimer.singleShot(100, self.perform_rematch)
 
     def generate_report(self):
-        """Generate a comprehensive report of PONA analysis results"""
+        """Generate a comprehensive report of PONA analysis results - 直接生成所有三种报告"""
         try:
-            # 让用户选择Word报告的保存路径
             from datetime import datetime
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            default_filename = f"PONA分析报告_{timestamp}.docx"
             
-            word_output_path, _ = QFileDialog.getSaveFileName(
-                self,
-                "保存PONA分析报告",
-                default_filename,
-                "Word文档 (*.docx);;所有文件 (*)"
-            )
+            # 直接生成所有三种报告，不需要用户选择
+            self._generate_all_reports(timestamp)
             
-            # 如果用户取消了保存对话框，直接返回
-            if not word_output_path:
-                print("用户取消了报告保存")
-                return
-            
-            print(f"用户选择的保存路径: {word_output_path}")
-            
-            # 导入报告生成器
-            from utils.pona_report_generator import PONAReportGenerator
-            
-            # 默认生成Word报告和Excel调试文件
-            report_type = "word_with_debug"
+        except Exception as e:
+            error_msg = f"生成报告时发生错误: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            QMessageBox.critical(self, "报告生成错误", error_msg)
+
+    def _generate_all_reports(self, timestamp):
+        """生成所有三种报告"""
+        try:
+            # 导入多报告生成管理器
+            from utils.multi_report_generator import MultiReportGenerator
             
             # 获取化合物标准库路径
             library_file_path = None
@@ -4118,90 +4112,70 @@ class PONAResultDialog(QDialog):
                                       "2. 标准库文件存在且可访问")
                     return
             
-            # 创建报告生成器
-            report_generator = PONAReportGenerator(self)
+            # 创建多报告生成管理器
+            multi_generator = MultiReportGenerator(self)
             
             # 设置当前样品ID
             if sample_id is not None:
-                report_generator.current_sample_id = sample_id
+                multi_generator.set_current_sample_id(sample_id)
             
             # 连接信号
             def show_progress(percentage, message):
                 if hasattr(self, 'loading_label'):
                     self.loading_label.setText(f"{message} ({percentage}%)")
             
-            def show_completed(file_path):
-                # file_path是元组 (Word路径, Excel路径)
-                if isinstance(file_path, tuple) and len(file_path) == 2:
-                    word_path, excel_path = file_path
-                    if word_path and excel_path:
-                        QMessageBox.information(self, "报告生成完成", 
-                                              f"PONA分析报告已成功生成！\n\n"
-                                              f"Word报告：\n{word_path}\n\n"
-                                              f"Excel调试文件：\n{excel_path}\n\n"
-                                              f"报告包含：\n"
-                                              f"• Word正式报告（基于模板格式）\n"
-                                              f"• Excel调试文件（完整数据和统计）\n"
-                                              f"• 从标准库匹配的化合物详细信息")
-                    elif word_path:
-                        QMessageBox.information(self, "报告生成完成", 
-                                              f"Word报告已成功生成！\n\n"
-                                              f"文件保存位置：\n{word_path}\n\n"
-                                              f"注意：Excel调试文件生成失败")
-                    else:
-                        QMessageBox.warning(self, "报告生成失败", "Word报告和Excel调试文件都生成失败")
+            def show_completed(report_paths):
+                if isinstance(report_paths, list) and len(report_paths) > 0:
+                    message = f"PONA分析报告已成功生成！\n\n共生成 {len(report_paths)} 份报告：\n\n"
+                    for i, path in enumerate(report_paths, 1):
+                        filename = os.path.basename(path)
+                        message += f"{i}. {filename}\n"
+                    
+                    message += f"\n保存目录：\n{os.path.dirname(report_paths[0])}"
+                    
+                    QMessageBox.information(self, "报告生成完成", message)
                 else:
-                    # 兼容单个文件路径的情况
-                    QMessageBox.information(self, "报告生成完成", 
-                                          f"PONA分析报告已成功生成！\n\n"
-                                          f"文件保存位置：\n{file_path}")
+                    QMessageBox.warning(self, "报告生成失败", "没有成功生成任何报告")
             
             def show_error(error_message):
                 QMessageBox.critical(self, "报告生成失败", f"生成报告时发生错误：\n\n{error_message}")
             
-            report_generator.progress_updated.connect(show_progress)
-            report_generator.report_completed.connect(show_completed)
-            report_generator.error_occurred.connect(show_error)
+            multi_generator.progress_updated.connect(show_progress)
+            multi_generator.report_completed.connect(show_completed)
+            multi_generator.error_occurred.connect(show_error)
             
             # 显示加载指示器
             if hasattr(self, 'loading_overlay'):
                 self.loading_overlay.setGeometry(self.rect())
                 self.loading_overlay.raise_()
-                self.loading_label.setText("正在生成PONA分析Word报告和Excel调试文件...")
+                self.loading_label.setText("正在生成所有PONA分析报告...")
                 self.loading_overlay.setVisible(True)
                 if hasattr(self, 'spinner_movie'):
                     self.spinner_movie.start()
             
-            # 使用QTimer异步执行报告生成，确保进度显示正常
-            def generate_report_async():
+            # 使用QTimer异步执行报告生成
+            def generate_all_reports_async():
                 try:
-                    # 使用调试功能方法生成Word报告和Excel调试文件，传递用户选择的路径
-                    report_path = report_generator.generate_report_from_table_with_debug(
+                    # 生成所有报告
+                    report_paths = multi_generator.generate_all_reports(
                         self.results_table, 
-                        library_file_path,
-                        word_output_path  # 传递用户选择的Word报告路径
+                        library_file_path
                     )
                     
-                    if report_path and isinstance(report_path, tuple) and len(report_path) == 2:
-                        word_path, excel_path = report_path
-                        if word_path and excel_path:
-                            print(f"✅ PONA分析Word报告生成成功: {word_path}")
-                            print(f"✅ PONA分析Excel调试文件生成成功: {excel_path}")
-                        elif word_path:
-                            print(f"✅ PONA分析Word报告生成成功: {word_path}")
-                            print("❌ Excel调试文件生成失败")
-                        else:
-                            print("❌ Word报告和Excel调试文件都生成失败")
+                    if report_paths and len(report_paths) > 0:
+                        print(f"✅ 成功生成 {len(report_paths)} 份报告")
+                        for path in report_paths:
+                            print(f"   - {path}")
                     else:
                         print("❌ 报告生成失败或被用户取消")
                         
                 except Exception as e:
-                    error_msg = f"生成报告时发生错误: {str(e)}"
+                    error_msg = f"生成所有报告时发生错误: {str(e)}"
                     print(error_msg)
                     import traceback
                     traceback.print_exc()
                     # 发送错误信号
-                    report_generator.error_occurred.emit(error_msg)
+                    multi_generator.error_occurred.emit(error_msg)
                 finally:
                     # 隐藏加载指示器
                     if hasattr(self, 'loading_overlay'):
@@ -4211,10 +4185,10 @@ class PONAResultDialog(QDialog):
             
             # 使用QTimer延迟执行，让UI有时间更新
             from PyQt5.QtCore import QTimer
-            QTimer.singleShot(100, generate_report_async)
+            QTimer.singleShot(100, generate_all_reports_async)
             
         except Exception as e:
-            error_msg = f"初始化报告生成器时发生错误: {str(e)}"
+            error_msg = f"初始化多报告生成器时发生错误: {str(e)}"
             print(error_msg)
             import traceback
             traceback.print_exc()

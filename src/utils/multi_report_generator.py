@@ -1,0 +1,235 @@
+"""
+多报告生成管理器
+
+该模块负责管理和协调三种PONA分析报告的生成：
+1. PONA分析报告–单体分析报告
+2. PONA分析报告–油品族组成和碳数分析报告
+3. PONA分析报告–族类内各类化合物占比分析报告
+
+统一管理报告生成流程，确保数据一致性和用户体验
+"""
+
+import os
+import pandas as pd
+from datetime import datetime
+from PyQt5.QtWidgets import QMessageBox, QProgressDialog, QFileDialog
+from PyQt5.QtCore import QObject, pyqtSignal, QThread, QTimer
+from .logger import get_logger
+from .pona_report_generator import PONAReportGenerator
+from .oil_composition_report_generator import OilCompositionReportGenerator
+from .compound_ratio_report_generator import CompoundRatioReportGenerator
+
+logger = get_logger(__name__)
+
+
+class MultiReportGenerator(QObject):
+    """多报告生成管理器"""
+
+    # 信号定义
+    progress_updated = pyqtSignal(int, str)  # 进度更新信号 (百分比, 状态信息)
+    report_completed = pyqtSignal(object)  # 报告完成信号 (报告路径列表)
+    error_occurred = pyqtSignal(str)  # 错误信号 (错误信息)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.current_sample_id = None
+        self.analysis_results = None
+        self.standard_library_data = None
+        
+        # 初始化各个报告生成器
+        self.single_report_generator = PONAReportGenerator(self)
+        self.composition_report_generator = OilCompositionReportGenerator(self)
+        self.ratio_report_generator = CompoundRatioReportGenerator(self)
+
+    def set_current_sample_id(self, sample_id):
+        """设置当前样品ID"""
+        self.current_sample_id = sample_id
+        logger.info(f"设置当前样品ID: {sample_id}")
+        
+        # 为所有报告生成器设置样品ID
+        self.single_report_generator.set_current_sample_id(sample_id)
+        self.composition_report_generator.set_current_sample_id(sample_id)
+        self.ratio_report_generator.set_current_sample_id(sample_id)
+
+    def generate_all_reports(self, results_table, library_file_path, base_output_path=None):
+        """
+        生成所有三种报告
+        
+        Args:
+            results_table: QTableWidget对象，包含分析结果
+            library_file_path (str): 标准库文件路径
+            base_output_path (str, optional): 基础输出路径，如果为None则弹出保存对话框
+            
+        Returns:
+            list: 生成的报告文件路径列表，失败时返回None
+        """
+        try:
+            self.progress_updated.emit(0, "开始生成三份PONA分析报告...")
+
+            # 如果没有指定基础输出路径，让用户选择保存目录
+            if base_output_path is None:
+                from PyQt5.QtWidgets import QFileDialog
+                save_dir = QFileDialog.getExistingDirectory(
+                    None,
+                    "选择报告保存目录",
+                    "",
+                    QFileDialog.ShowDirsOnly
+                )
+                
+                if not save_dir:
+                    logger.info("用户取消了报告保存")
+                    return None
+                
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                base_output_path = os.path.join(save_dir, f"PONA分析报告_{timestamp}")
+            
+            logger.info(f"报告将保存到: {base_output_path}")
+
+            # 准备输出路径
+            report_paths = {
+                'single': f"{base_output_path}_单体分析报告.docx",
+                'composition': f"{base_output_path}_油品族组成和碳数分析报告.docx", 
+                'ratio': f"{base_output_path}_族类内各类化合物占比分析报告.docx"
+            }
+
+            # 第一步：处理数据（使用单体分析报告生成器的数据处理逻辑）
+            self.progress_updated.emit(10, "正在处理分析数据...")
+            
+            # 加载标准库
+            if not self.single_report_generator.load_standard_library(library_file_path):
+                raise ValueError("加载标准库失败")
+
+            # 提取分析结果
+            if not self.single_report_generator.extract_analysis_results(results_table):
+                raise ValueError("提取分析结果失败")
+
+            # 从标准库匹配化合物信息
+            if not self.single_report_generator.enrich_with_standard_library():
+                raise ValueError("标准库匹配失败")
+
+            # 获取处理后的数据
+            self.analysis_results = self.single_report_generator.analysis_results
+            self.standard_library_data = self.single_report_generator.standard_library_data
+
+            # 为其他报告生成器设置数据
+            self.composition_report_generator.set_analysis_data(
+                self.analysis_results, self.standard_library_data
+            )
+            self.ratio_report_generator.set_analysis_data(
+                self.analysis_results, self.standard_library_data
+            )
+
+            generated_reports = []
+
+            # 第二步：生成单体分析报告
+            self.progress_updated.emit(30, "正在生成单体分析报告...")
+            single_report_path = self.single_report_generator.generate_word_report(
+                report_paths['single'], emit_signal=False
+            )
+            if single_report_path:
+                generated_reports.append(single_report_path)
+                logger.info(f"单体分析报告生成成功: {single_report_path}")
+            else:
+                logger.error("单体分析报告生成失败")
+
+            # 第三步：生成油品族组成和碳数分析报告
+            self.progress_updated.emit(60, "正在生成油品族组成和碳数分析报告...")
+            composition_report_path = self.composition_report_generator.generate_word_report(
+                report_paths['composition']
+            )
+            if composition_report_path:
+                generated_reports.append(composition_report_path)
+                logger.info(f"油品族组成和碳数分析报告生成成功: {composition_report_path}")
+            else:
+                logger.error("油品族组成和碳数分析报告生成失败")
+
+            # 第四步：生成族类内各类化合物占比分析报告
+            self.progress_updated.emit(90, "正在生成族类内各类化合物占比分析报告...")
+            ratio_report_path = self.ratio_report_generator.generate_word_report(
+                report_paths['ratio']
+            )
+            if ratio_report_path:
+                generated_reports.append(ratio_report_path)
+                logger.info(f"族类内各类化合物占比分析报告生成成功: {ratio_report_path}")
+            else:
+                logger.error("族类内各类化合物占比分析报告生成失败")
+
+            # 完成
+            self.progress_updated.emit(100, "所有报告生成完成")
+            
+            if generated_reports:
+                logger.info(f"成功生成 {len(generated_reports)} 份报告")
+                self.report_completed.emit(generated_reports)
+                return generated_reports
+            else:
+                raise ValueError("所有报告生成都失败了")
+
+        except Exception as e:
+            error_msg = f"生成报告过程中发生错误: {str(e)}"
+            logger.error(error_msg)
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            self.error_occurred.emit(error_msg)
+            return None
+
+    def generate_single_report_with_debug(self, results_table, library_file_path, output_path=None):
+        """
+        生成单体分析报告（包含Word报告和Excel调试文件）
+        
+        Args:
+            results_table: QTableWidget对象，包含分析结果
+            library_file_path (str): 标准库文件路径
+            output_path (str, optional): Word报告输出路径
+            
+        Returns:
+            tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
+        """
+        try:
+            self.progress_updated.emit(0, "开始生成单体分析报告（包含调试文件）...")
+            
+            # 设置样品ID
+            if self.current_sample_id is not None:
+                self.single_report_generator.set_current_sample_id(self.current_sample_id)
+            
+            # 连接进度信号
+            def update_progress(percentage, message):
+                self.progress_updated.emit(percentage, message)
+            
+            self.single_report_generator.progress_updated.connect(update_progress)
+            
+            # 生成报告
+            result = self.single_report_generator.generate_report_from_table_with_debug(
+                results_table, library_file_path, output_path
+            )
+            
+            if result and isinstance(result, tuple) and len(result) == 2:
+                word_path, excel_path = result
+                logger.info(f"单体分析报告生成成功: Word={word_path}, Excel={excel_path}")
+                self.report_completed.emit(result)
+                return result
+            else:
+                raise ValueError("单体分析报告生成失败")
+
+        except Exception as e:
+            error_msg = f"生成单体分析报告失败: {str(e)}"
+            logger.error(error_msg)
+            self.error_occurred.emit(error_msg)
+            return None, None
+
+    def get_report_status_summary(self):
+        """获取报告生成状态摘要"""
+        if self.analysis_results is None:
+            return "未加载数据"
+        
+        total_compounds = len(self.analysis_results)
+        
+        # 统计匹配状态
+        status_summary = f"已加载 {total_compounds} 个化合物"
+        
+        if '匹配状态' in self.analysis_results.columns:
+            status_counts = self.analysis_results['匹配状态'].value_counts()
+            successful_matches = status_counts.get('匹配成功', 0) + status_counts.get('匹配完成', 0)
+            match_rate = (successful_matches / total_compounds * 100) if total_compounds > 0 else 0
+            status_summary += f"，成功匹配 {successful_matches} 个（{match_rate:.1f}%）"
+        
+        return status_summary 
