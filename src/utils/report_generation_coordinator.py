@@ -22,6 +22,7 @@ from .data_processor import PONADataProcessor
 from .oil_composition_report_generator import OilCompositionReportGenerator
 from .pona_report_generator import PONAReportGenerator
 from .compound_ratio_report_generator import CompoundRatioReportGenerator
+from .heteroatom_composition_report_generator import HeteroatomCompositionReportGenerator
 
 logger = get_logger(__name__)
 
@@ -41,6 +42,7 @@ class ReportGenerationCoordinator(QObject):
         self.oil_composition_generator = OilCompositionReportGenerator(self)
         self.pona_generator = PONAReportGenerator(self)
         self.compound_ratio_generator = CompoundRatioReportGenerator(self)
+        self.heteroatom_composition_generator = HeteroatomCompositionReportGenerator(self)
         
         # 数据状态
         self.is_data_processed = False
@@ -78,6 +80,12 @@ class ReportGenerationCoordinator(QObject):
             lambda path: self.report_completed.emit("compound_ratio", path)
         )
         self.compound_ratio_generator.error_occurred.connect(self.error_occurred)
+        
+        self.heteroatom_composition_generator.progress_updated.connect(self.progress_updated)
+        self.heteroatom_composition_generator.report_completed.connect(
+            lambda path: self.report_completed.emit("heteroatom_composition", path)
+        )
+        self.heteroatom_composition_generator.error_occurred.connect(self.error_occurred)
 
     def set_current_sample_id(self, sample_id):
         """设置当前样品ID"""
@@ -86,6 +94,7 @@ class ReportGenerationCoordinator(QObject):
         self.oil_composition_generator.set_current_sample_id(sample_id)
         self.pona_generator.set_current_sample_id(sample_id)
         self.compound_ratio_generator.set_current_sample_id(sample_id)
+        self.heteroatom_composition_generator.set_current_sample_id(sample_id)
         logger.info(f"协调器设置当前样品ID: {sample_id}")
 
     def process_data(self, results_table, library_file_path):
@@ -140,6 +149,7 @@ class ReportGenerationCoordinator(QObject):
             self.oil_composition_generator.set_data_processor(self.data_processor)
             self.pona_generator.set_data_processor(self.data_processor)
             self.compound_ratio_generator.set_data_processor(self.data_processor)
+            self.heteroatom_composition_generator.set_data_processor(self.data_processor)
             
             logger.info("数据处理完成，已设置到所有报告生成器")
             self.data_processing_completed.emit()
@@ -312,6 +322,38 @@ class ReportGenerationCoordinator(QObject):
             self.error_occurred.emit(error_msg)
             return False
 
+    def generate_heteroatom_composition_report(self, output_path=None):
+        """
+        生成含杂原子族类的油品族组成和碳数分析报告
+        
+        Args:
+            output_path (str, optional): 输出文件路径
+            
+        Returns:
+            bool: 是否成功开始生成
+        """
+        try:
+            if not self.is_data_processed:
+                self.error_occurred.emit("数据尚未处理，请先完成数据处理")
+                return False
+            
+            logger.info("开始生成含杂原子族类的油品族组成和碳数分析报告")
+            
+            # 确保图表已生成
+            chart_output_dir = os.path.dirname(output_path) if output_path else None
+            chart_path = self._ensure_chart_generated(chart_output_dir)
+            
+            # 生成报告，并传递共享图表路径
+            self.heteroatom_composition_generator._shared_chart_path = chart_path
+            self.heteroatom_composition_generator.generate_word_report(output_path)
+            return True
+            
+        except Exception as e:
+            error_msg = f"启动含杂原子族类报告生成失败: {str(e)}"
+            logger.error(error_msg)
+            self.error_occurred.emit(error_msg)
+            return False
+
     def generate_all_reports(self, base_output_path=None):
         """
         生成所有类型的报告（优化版：共享图表和数据）
@@ -345,6 +387,7 @@ class ReportGenerationCoordinator(QObject):
                 self.pona_generator._shared_chart_path = shared_chart_path
                 self.oil_composition_generator._shared_chart_path = shared_chart_path
                 self.compound_ratio_generator._shared_chart_path = shared_chart_path
+                self.heteroatom_composition_generator._shared_chart_path = shared_chart_path
                 logger.info(f"🔗 已为所有报告生成器设置共享图表: {shared_chart_path}")
             
             # 1. 单体分析报告（Word报告）
@@ -375,7 +418,7 @@ class ReportGenerationCoordinator(QObject):
             
             # 3. 族类内各类化合物占比分析报告
             try:
-                self.progress_updated.emit(90, "正在生成族类内各类化合物占比分析报告...")
+                self.progress_updated.emit(75, "正在生成族类内各类化合物占比分析报告...")
                 compound_ratio_path = f"{base_output_path}_族类内各类化合物占比分析报告.docx"
                 result = self.compound_ratio_generator.generate_word_report(compound_ratio_path)
                 if result:
@@ -385,6 +428,19 @@ class ReportGenerationCoordinator(QObject):
                     logger.error("族类内各类化合物占比分析报告生成失败")
             except Exception as e:
                 logger.error(f"生成族类内各类化合物占比分析报告失败: {str(e)}")
+            
+            # 4. 含杂原子族类的油品族组成和碳数分析报告
+            try:
+                self.progress_updated.emit(90, "正在生成含杂原子族类的油品族组成和碳数分析报告...")
+                heteroatom_composition_path = f"{base_output_path}_油品族组成和碳数分析报告（含杂原子族类）.docx"
+                result = self.heteroatom_composition_generator.generate_word_report(heteroatom_composition_path)
+                if result:
+                    generated_reports.append(result)
+                    logger.info(f"含杂原子族类的油品族组成和碳数分析报告生成成功: {result}")
+                else:
+                    logger.error("含杂原子族类的油品族组成和碳数分析报告生成失败")
+            except Exception as e:
+                logger.error(f"生成含杂原子族类的油品族组成和碳数分析报告失败: {str(e)}")
             
             self.progress_updated.emit(100, "所有报告生成完成")
             

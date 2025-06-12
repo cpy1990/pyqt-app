@@ -20,6 +20,7 @@ from .logger import get_logger
 from .pona_report_generator import PONAReportGenerator
 from .oil_composition_report_generator import OilCompositionReportGenerator
 from .compound_ratio_report_generator import CompoundRatioReportGenerator
+from .heteroatom_composition_report_generator import HeteroatomCompositionReportGenerator
 from .report_generation_coordinator import ReportGenerationCoordinator
 
 logger = get_logger(__name__)
@@ -46,6 +47,7 @@ class MultiReportGenerator(QObject):
         self.single_report_generator = PONAReportGenerator(self)
         self.composition_report_generator = OilCompositionReportGenerator(self)
         self.ratio_report_generator = CompoundRatioReportGenerator(self)
+        self.heteroatom_composition_generator = HeteroatomCompositionReportGenerator(self)
 
     def set_current_sample_id(self, sample_id):
         """设置当前样品ID"""
@@ -57,6 +59,7 @@ class MultiReportGenerator(QObject):
         self.single_report_generator.set_current_sample_id(sample_id)
         self.composition_report_generator.set_current_sample_id(sample_id)
         self.ratio_report_generator.set_current_sample_id(sample_id)
+        self.heteroatom_composition_generator.set_current_sample_id(sample_id)
 
     def generate_all_reports(self, results_table, library_file_path, base_output_path=None):
         """
@@ -128,7 +131,8 @@ class MultiReportGenerator(QObject):
                 report_paths = {
                     'single': f"{base_output_path}_单体分析报告.docx",
                     'composition': f"{base_output_path}_油品族组成和碳数分析报告.docx", 
-                    'ratio': f"{base_output_path}_族类内各类化合物占比分析报告.docx"
+                    'ratio': f"{base_output_path}_族类内各类化合物占比分析报告.docx",
+                    'heteroatom_composition': f"{base_output_path}_油品族组成和碳数分析报告（含杂原子族类）.docx"
                 }
 
                 # 第一步：处理数据（使用单体分析报告生成器的数据处理逻辑）
@@ -157,6 +161,9 @@ class MultiReportGenerator(QObject):
                 self.ratio_report_generator.set_analysis_data(
                     self.analysis_results, self.standard_library_data
                 )
+                self.heteroatom_composition_generator.set_analysis_data(
+                    self.analysis_results, self.standard_library_data
+                )
 
                 generated_reports = []
 
@@ -183,7 +190,7 @@ class MultiReportGenerator(QObject):
                     logger.error("油品族组成和碳数分析报告生成失败")
 
                 # 第四步：生成族类内各类化合物占比分析报告
-                self.progress_updated.emit(90, "正在生成族类内各类化合物占比分析报告...")
+                self.progress_updated.emit(75, "正在生成族类内各类化合物占比分析报告...")
                 ratio_report_path = self.ratio_report_generator.generate_word_report(
                     report_paths['ratio']
                 )
@@ -192,6 +199,17 @@ class MultiReportGenerator(QObject):
                     logger.info(f"族类内各类化合物占比分析报告生成成功: {ratio_report_path}")
                 else:
                     logger.error("族类内各类化合物占比分析报告生成失败")
+
+                # 第五步：生成含杂原子族类的油品族组成和碳数分析报告
+                self.progress_updated.emit(90, "正在生成含杂原子族类的油品族组成和碳数分析报告...")
+                heteroatom_composition_path = self.heteroatom_composition_generator.generate_word_report(
+                    report_paths['heteroatom_composition']
+                )
+                if heteroatom_composition_path:
+                    generated_reports.append(heteroatom_composition_path)
+                    logger.info(f"含杂原子族类的油品族组成和碳数分析报告生成成功: {heteroatom_composition_path}")
+                else:
+                    logger.error("含杂原子族类的油品族组成和碳数分析报告生成失败")
 
                 # 完成
                 self.progress_updated.emit(100, "所有报告生成完成")
