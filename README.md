@@ -52,7 +52,7 @@ If you prefer to build manually:
    ```
 3. Build Exe:
    ```bash
-   pyinstaller -F -w run.py
+   pyinstaller -F -w --clean --paths=src run.py
    ```
 ## Data Storage
 
