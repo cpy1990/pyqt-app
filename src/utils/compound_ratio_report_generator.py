@@ -121,6 +121,16 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             else:
                 logger.warning("族组成条形分布图生成失败，跳过插入")
 
+            # 3. 生成并插入杂原子族组成碳数分布图
+            logger.info("生成杂原子族组成碳数分布图")
+            heteroatom_chart_path = self._generate_heteroatom_distribution_chart(chart_output_dir)
+            
+            if heteroatom_chart_path and os.path.exists(heteroatom_chart_path):
+                self._insert_heteroatom_chart_into_document(doc, heteroatom_chart_path)
+                logger.info("杂原子族组成碳数分布图插入成功")
+            else:
+                logger.warning("杂原子族组成碳数分布图生成失败，跳过插入")
+
             # 保存文档
             doc.save(output_path)
             logger.info("文档保存成功")
@@ -782,9 +792,394 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             import traceback
             logger.error(f"详细错误信息: {traceback.format_exc()}")
 
+    def _insert_heteroatom_chart_into_document(self, doc, chart_path):
+        """将杂原子族组成碳数分布图插入到Word文档中"""
+        try:
+            logger.info(f"正在将杂原子族组成碳数分布图插入文档: {chart_path}")
+            
+            if not os.path.exists(chart_path):
+                logger.error(f"杂原子族组成碳数分布图文件不存在: {chart_path}")
+                return
+
+            chart_inserted = False
+
+            # 查找杂原子族组成碳数分布图的专用占位符
+            heteroatom_placeholder_patterns = [
+                "#杂原子族组成碳数分布图#",
+                "#杂原子分布图#",
+                "#杂原子碳数分布图#",
+                "#杂原子族分布图#"
+            ]
+            
+            for paragraph in doc.paragraphs:
+                for pattern in heteroatom_placeholder_patterns:
+                    if pattern in paragraph.text:
+                        logger.info(f"找到杂原子族组成碳数分布图占位符: {pattern}")
+                        paragraph.clear()
+                        run = paragraph.add_run()
+                        run.add_picture(chart_path, width=Inches(7))
+                        paragraph.alignment = 1  # 居中对齐
+                        logger.info("杂原子族组成碳数分布图已成功替换占位符")
+                        chart_inserted = True
+                        break
+                if chart_inserted:
+                    break
+
+            # 如果没有找到专用占位符，在文档末尾添加
+            if not chart_inserted:
+                # 添加图表标题
+                chart_title_paragraph = doc.add_paragraph()
+                chart_title_run = chart_title_paragraph.add_run("图3 杂原子族组成碳数分布图")
+                chart_title_run.font.size = Pt(14)
+                chart_title_run.font.bold = True
+                chart_title_paragraph.alignment = 1
+
+                # 添加图表
+                chart_paragraph = doc.add_paragraph()
+                chart_run = chart_paragraph.add_run()
+                chart_run.add_picture(chart_path, width=Inches(7))
+                chart_paragraph.alignment = 1
+
+                logger.info("杂原子族组成碳数分布图已添加到文档末尾")
+                chart_inserted = True
+
+            if chart_inserted:
+                logger.info("杂原子族组成碳数分布图插入成功")
+            else:
+                logger.warning("杂原子族组成碳数分布图插入失败")
+
+        except Exception as e:
+            logger.error(f"插入杂原子族组成碳数分布图到文档时发生错误: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+
     # 物性表格填充和计算方法已移动到基类 BaseReportGenerator 中，避免代码重复
     # _populate_physical_properties_table() 和 _calculate_physical_properties() 
     # 现在继承自基类，无需在子类中重复实现
+
+    def _generate_composition_distribution_chart(self, output_dir=None):
+        """生成族组成条形分布图（基于表3 PONA族类碳数分布）"""
+        try:
+            logger.info("开始生成族组成条形分布图（基于表3数据）")
+
+            if self.analysis_results is None or len(self.analysis_results) == 0:
+                logger.warning("没有分析结果数据，无法生成族组成条形分布图")
+                return None
+
+            # 计算表3的详细碳数分布数据
+            carbon_distribution_stats = self._calculate_detailed_carbon_distribution()
+            
+            if not carbon_distribution_stats:
+                logger.warning("没有碳数分布数据，无法生成族组成条形分布图")
+                return None
+
+            # 设置中文字体
+            import matplotlib.pyplot as plt
+            import matplotlib.font_manager as fm
+            import platform
+            
+            system = platform.system()
+            if system == "Darwin":  # macOS
+                chinese_fonts = ['PingFang SC', 'Hiragino Sans GB', 'STHeiti', 'Arial Unicode MS']
+            elif system == "Windows":
+                chinese_fonts = ['SimHei', 'Microsoft YaHei', 'SimSun']
+            else:  # Linux
+                chinese_fonts = ['WenQuanYi Micro Hei', 'DejaVu Sans']
+            
+            # 查找可用字体
+            available_font = None
+            for font_name in chinese_fonts:
+                try:
+                    font_files = fm.findSystemFonts()
+                    for font_file in font_files:
+                        try:
+                            font_prop = fm.FontProperties(fname=font_file)
+                            if font_name.lower() in font_prop.get_name().lower():
+                                available_font = font_name
+                                break
+                        except:
+                            continue
+                    if available_font:
+                        break
+                except:
+                    continue
+            
+            if not available_font:
+                available_font = 'Arial Unicode MS' if system == "Darwin" else 'DejaVu Sans'
+            
+            plt.rcParams['font.sans-serif'] = [available_font, 'Arial', 'DejaVu Sans']
+            plt.rcParams['axes.unicode_minus'] = False
+            plt.rcParams['font.size'] = 10
+
+            # 准备数据 - 基于表3的细分类别
+            carbon_numbers = list(range(3, 13))  # C3-C12（根据实际数据范围调整）
+            categories = ['nP', 'iP', 'chain_olefin', 'cyclic_olefin', 'monocyclic_alkane', 
+                         'bicyclic_alkane', 'alkylbenzene', 'monoaromatic', 'polyaromatic', 'heteroatom']
+            
+            # 定义颜色 - 根据用户指定的颜色映射
+            colors = {
+                'nP': '#006400',                # 正构烷烃
+                'iP': '#66CDAA',                # 异构烷烃
+                'chain_olefin': '#FFD700',      # 链烯烃
+                'cyclic_olefin': '#8B4513',     # 环烯烃
+                'monocyclic_alkane': '#1E90FF', # 一环烷烃
+                'bicyclic_alkane': '#20B2AA',   # 二环烷烃
+                'alkylbenzene': '#FF4500',      # 烷基苯
+                'monoaromatic': '#8B0000',      # 一环芳烃
+                'polyaromatic': '#C71585',      # 多环芳烃
+                'heteroatom': '#800080'         # 杂原子类
+            }
+            
+            # 组织数据
+            data = {category: [] for category in categories}
+            for carbon_num in carbon_numbers:
+                stats = carbon_distribution_stats.get(carbon_num, {})
+                for category in categories:
+                    data[category].append(stats.get(category, 0.0))
+            
+            # 创建图表
+            fig, ax = plt.subplots(figsize=(16, 8))
+            
+            # 设置柱子宽度和位置
+            bar_width = 0.08  # 调整宽度适应更多类别
+            x_positions = range(len(carbon_numbers))
+            
+            # 绘制每个类别的柱子
+            for i, category in enumerate(categories):
+                x_offset = [x + (i - 4.5) * bar_width for x in x_positions]  # 调整偏移量
+                bars = ax.bar(x_offset, data[category], bar_width, 
+                             color=colors[category], label=category, alpha=0.8)
+                
+                # 在柱子上方添加数值标签（只显示大于0.3的值）
+                for j, (x, value) in enumerate(zip(x_offset, data[category])):
+                    if value > 0.3:  # 只标注大于0.3%的值
+                        ax.text(x, value + max(max(data[cat]) for cat in categories if data[cat]) * 0.01, f'{value:.1f}', 
+                               ha='center', va='bottom', fontsize=7)
+
+            # 设置标题和标签
+            ax.set_title('族组成条形分布图', fontsize=16, fontweight='bold', pad=20)
+            ax.set_xlabel('碳数', fontsize=14, fontweight='bold')
+            ax.set_ylabel('含量(m%)', fontsize=14, fontweight='bold')
+            
+            # 设置x轴标签
+            ax.set_xticks(x_positions)
+            ax.set_xticklabels([str(i) for i in carbon_numbers])
+            
+            # 设置y轴范围，确保显示所有数据
+            max_value = max(max(data[cat]) for cat in categories if data[cat]) if any(data[cat] for cat in categories) else 1
+            if max_value > 0:
+                ax.set_ylim(0, max_value * 1.15)
+            
+            # 添加网格
+            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_axisbelow(True)
+            
+            # 添加图例 - 使用中文标签
+            legend_labels = {
+                'nP': '正构烷烃',
+                'iP': '异构烷烃',
+                'chain_olefin': '链烯烃',
+                'cyclic_olefin': '环烯烃',
+                'monocyclic_alkane': '一环烷烃',
+                'bicyclic_alkane': '二环烷烃',
+                'alkylbenzene': '烷基苯',
+                'monoaromatic': '一环芳烃',
+                'polyaromatic': '多环芳烃',
+                'heteroatom': '杂原子类'
+            }
+            handles = [plt.Rectangle((0,0),1,1, facecolor=colors[cat], alpha=0.8) for cat in categories]
+            labels = [legend_labels[cat] for cat in categories]
+            ax.legend(handles, labels, loc='upper right', fontsize=10, ncol=2)
+            
+            # 调整布局
+            plt.tight_layout()
+
+            # 生成输出文件名
+            if output_dir is None:
+                output_dir = "resources"
+            
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            chart_filename = f"composition_distribution_{timestamp}.png"
+            chart_path = os.path.join(output_dir, chart_filename)
+            
+            # 保存图表
+            plt.savefig(chart_path, dpi=300, bbox_inches='tight', 
+                       facecolor='white', edgecolor='none')
+            plt.close()
+            
+            logger.info(f"族组成条形分布图已保存到: {chart_path}")
+            logger.info(f"族组成条形分布图生成成功: {chart_path}")
+            
+            return chart_path
+
+        except Exception as e:
+            logger.error(f"生成族组成条形分布图失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return None
+
+    def _generate_heteroatom_distribution_chart(self, output_dir=None):
+        """生成杂原子族组成碳数分布图（基于表4 杂原子族类碳数分布）"""
+        try:
+            logger.info("开始生成杂原子族组成碳数分布图（基于表4数据）")
+
+            if self.analysis_results is None or len(self.analysis_results) == 0:
+                logger.warning("没有分析结果数据，无法生成杂原子族组成碳数分布图")
+                return None
+
+            # 计算表4的杂原子族类碳数分布数据
+            carbon_distribution_stats = self._calculate_heteroatom_carbon_distribution()
+            
+            if not carbon_distribution_stats:
+                logger.warning("没有杂原子碳数分布数据，无法生成杂原子族组成碳数分布图")
+                return None
+
+            # 设置中文字体
+            import matplotlib.pyplot as plt
+            import matplotlib.font_manager as fm
+            import platform
+            
+            system = platform.system()
+            if system == "Darwin":  # macOS
+                chinese_fonts = ['PingFang SC', 'Hiragino Sans GB', 'STHeiti', 'Arial Unicode MS']
+            elif system == "Windows":
+                chinese_fonts = ['SimHei', 'Microsoft YaHei', 'SimSun']
+            else:  # Linux
+                chinese_fonts = ['WenQuanYi Micro Hei', 'DejaVu Sans']
+            
+            # 查找可用字体
+            available_font = None
+            for font_name in chinese_fonts:
+                try:
+                    font_files = fm.findSystemFonts()
+                    for font_file in font_files:
+                        try:
+                            font_prop = fm.FontProperties(fname=font_file)
+                            if font_name.lower() in font_prop.get_name().lower():
+                                available_font = font_name
+                                break
+                        except:
+                            continue
+                    if available_font:
+                        break
+                except:
+                    continue
+            
+            if not available_font:
+                available_font = 'Arial Unicode MS' if system == "Darwin" else 'DejaVu Sans'
+            
+            plt.rcParams['font.sans-serif'] = [available_font, 'Arial', 'DejaVu Sans']
+            plt.rcParams['axes.unicode_minus'] = False
+            plt.rcParams['font.size'] = 10
+
+            # 准备数据 - 基于表4的杂原子细分类别
+            carbon_numbers = list(range(3, 13))  # C3-C12（根据实际数据范围调整）
+            categories = ['醇类', '酮类', '酚类', '醛类', '酯类', '酸类', '腈类', 
+                         '吡咯类', '苯胺类', '吡啶类', '硫醇类', '炔类', '其他']
+            
+            # 定义颜色 - 根据用户指定的颜色映射
+            colors = {
+                '醇类': '#1E90FF',
+                '酮类': '#87CEFA',
+                '酚类': '#4B0082',
+                '醛类': '#00BFFF',
+                '酯类': '#48D1CC',
+                '酸类': '#003366',
+                '腈类': '#8B4513',
+                '吡咯类': '#FFFACD',
+                '苯胺类': '#FF6347',
+                '吡啶类': '#FFD700',
+                '硫醇类': '#228B22',
+                '炔类': '#DC143C',
+                '其他': '#2F2F2F'
+            }
+            
+            # 组织数据
+            data = {category: [] for category in categories}
+            for carbon_num in carbon_numbers:
+                stats = carbon_distribution_stats.get(carbon_num, {})
+                for category in categories:
+                    data[category].append(stats.get(category, 0.0))
+            
+            # 检查是否有数据
+            has_data = any(sum(data[cat]) > 0 for cat in categories)
+            if not has_data:
+                logger.warning("没有杂原子数据，跳过图表生成")
+                return None
+            
+            # 创建图表
+            fig, ax = plt.subplots(figsize=(16, 8))
+            
+            # 设置柱子宽度和位置
+            bar_width = 0.06  # 调整宽度适应13个类别
+            x_positions = range(len(carbon_numbers))
+            
+            # 绘制每个类别的柱子
+            for i, category in enumerate(categories):
+                x_offset = [x + (i - 6) * bar_width for x in x_positions]  # 调整偏移量居中
+                bars = ax.bar(x_offset, data[category], bar_width, 
+                             color=colors[category], label=category, alpha=0.8)
+                
+                # 在柱子上方添加数值标签（只显示大于0.1的值）
+                for j, (x, value) in enumerate(zip(x_offset, data[category])):
+                    if value > 0.1:  # 只标注大于0.1%的值
+                        ax.text(x, value + max(max(data[cat]) for cat in categories if data[cat]) * 0.01, f'{value:.1f}', 
+                               ha='center', va='bottom', fontsize=6)
+
+            # 设置标题和标签
+            ax.set_title('杂原子族组成碳数分布图', fontsize=16, fontweight='bold', pad=20)
+            ax.set_xlabel('碳数', fontsize=14, fontweight='bold')
+            ax.set_ylabel('含量(m%)', fontsize=14, fontweight='bold')
+            
+            # 设置x轴标签
+            ax.set_xticks(x_positions)
+            ax.set_xticklabels([str(i) for i in carbon_numbers])
+            
+            # 设置y轴范围，确保显示所有数据
+            max_value = max(max(data[cat]) for cat in categories if data[cat]) if any(data[cat] for cat in categories) else 1
+            if max_value > 0:
+                ax.set_ylim(0, max_value * 1.15)
+            
+            # 添加网格
+            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_axisbelow(True)
+            
+            # 添加图例 - 使用中文标签
+            handles = [plt.Rectangle((0,0),1,1, facecolor=colors[cat], alpha=0.8) for cat in categories]
+            ax.legend(handles, categories, loc='upper right', fontsize=9, ncol=3)
+            
+            # 调整布局
+            plt.tight_layout()
+
+            # 生成输出文件名
+            if output_dir is None:
+                output_dir = "resources"
+            
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            chart_filename = f"heteroatom_distribution_{timestamp}.png"
+            chart_path = os.path.join(output_dir, chart_filename)
+            
+            # 保存图表
+            plt.savefig(chart_path, dpi=300, bbox_inches='tight', 
+                       facecolor='white', edgecolor='none')
+            plt.close()
+            
+            logger.info(f"杂原子族组成碳数分布图已保存到: {chart_path}")
+            logger.info(f"杂原子族组成碳数分布图生成成功: {chart_path}")
+            
+            return chart_path
+
+        except Exception as e:
+            logger.error(f"生成杂原子族组成碳数分布图失败: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            return None
 
     def _is_pona_carbon_distribution_table(self, table):
         """判断是否为PONA族类碳数分布表格"""
