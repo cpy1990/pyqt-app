@@ -3,8 +3,8 @@ import traceback
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout,
                              QComboBox, QDateEdit, QTimeEdit, QScrollArea, QFrame, QListWidget, QApplication,
-                             QListWidgetItem)
-from PyQt5.QtCore import Qt, QDateTime, pyqtSignal, QPoint, QRect
+                             QListWidgetItem, QTextEdit)
+from PyQt5.QtCore import Qt, QDateTime, pyqtSignal, QPoint, QRect, QObject
 import os
 import openpyxl
 
@@ -105,6 +105,7 @@ class AddLibraryDialog(QDialog):
                 font-size: 14px;
                 min-height: 25px;
                 text-align: left;
+                color: black;
             }
             QToolTip {
                 background-color: #ffffde;
@@ -606,10 +607,10 @@ class SampleInfoDialog(QDialog):
         
     def initUI(self):
         self.setWindowTitle('样品信息填写')
-        self.setFixedSize(900, 700)  # 调整对话框尺寸
+        self.setFixedSize(1000, 650)
         self.setStyleSheet("""
             QDialog {
-                background-color: white;
+                background-color: #f5f7fa;
                 border-radius: 5px;
             }
             QLabel {
@@ -650,48 +651,27 @@ class SampleInfoDialog(QDialog):
                 background-color: #dee2e6;
             }
             QLineEdit {
-                border: 1px solid #dcdfe6;
+                border: 1px solid #ddd;
                 border-radius: 4px;
-                padding: 5px 10px;
+                padding: 3px 8px;
                 background-color: white;
-                font-size: 13px;
-                color: #333333;
-                min-height: 16px;
+                font-size: 14px;
+                min-height: 22px;
+                color: black;
             }
-            QLineEdit:hover {
-                border-color: #c0c4cc;
-            }
-            QLineEdit:focus {
-                border: 1px solid #409eff;
-            }
-
-            QDateEdit, QTimeEdit {
-                border: 1px solid #dcdfe6;
+            QTextEdit {
+                border: 1px solid #ddd;
                 border-radius: 4px;
-                padding: 5px 10px;
-                background-color: white;
-                font-size: 13px;
+                padding: 8px;
+                background-color: white !important;
+                font-size: 14px;
                 color: #333333;
-                min-height: 16px;
             }
-            QDateEdit:hover, QTimeEdit:hover {
-                border-color: #c0c4cc;
-            }
-            QDateEdit:focus, QTimeEdit:focus {
-                border: 1px solid #409eff;
-            }
-            QDateEdit::drop-down, QTimeEdit::drop-down {
-                width: 0px;
-                border: none;
-            }
-            QDateEdit::down-arrow, QTimeEdit::down-arrow {
-                image: none;
-                width: 0;
-                height: 0;
-                border: none;
+            QTextEdit:focus {
+                border-color: #409eff;
             }
             QWidget {
-                background-color: white;
+                background-color: #f5f7fa;
             }
         """)
         
@@ -738,7 +718,10 @@ class SampleInfoDialog(QDialog):
         scroll_area.setStyleSheet("""
             QScrollArea {
                 border: none;
-                background-color: white;
+                background-color: #f5f7fa;
+            }
+            QScrollArea > QWidget > QWidget {
+                background-color: #f5f7fa;
             }
             QScrollBar:vertical {
                 background: #f0f0f0;
@@ -764,6 +747,7 @@ class SampleInfoDialog(QDialog):
         
         # 表单容器
         form_container = QWidget()
+        form_container.setStyleSheet("QWidget { background-color: #f5f7fa; }")
         form_layout = QVBoxLayout(form_container)
         form_layout.setContentsMargins(10, 10, 10, 20)
         form_layout.setSpacing(10)
@@ -947,6 +931,23 @@ class SampleInfoDialog(QDialog):
         edit = QLineEdit()
         edit.setObjectName(field_name)
         edit.setFixedHeight(32)
+        edit.setStyleSheet("""
+            QLineEdit {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                padding: 5px 10px;
+                background-color: white;
+                font-size: 13px;
+                color: black;
+                min-height: 16px;
+            }
+            QLineEdit:hover {
+                border-color: #c0c4cc;
+            }
+            QLineEdit:focus {
+                border: 1px solid #409eff;
+            }
+        """)
         field_layout.addWidget(edit)
         
         # 保存引用
@@ -965,109 +966,212 @@ class SampleInfoDialog(QDialog):
         label.setStyleSheet("color: #333333; font-size: 13px;")
         field_layout.addWidget(label)
         
-        # 使用样式化的QComboBox，模仿CustomDropdown的外观
-        dropdown = QComboBox()
-        dropdown.setObjectName(field_name)
-        dropdown.setFixedHeight(32)
+        # Create custom dropdown widget instead of QComboBox
+        dropdown_widget = QWidget()
+        dropdown_widget.setFixedHeight(32)
+        dropdown_layout = QVBoxLayout(dropdown_widget)
+        dropdown_layout.setContentsMargins(0, 0, 0, 0)
+        dropdown_layout.setSpacing(0)
         
-        # 计算下拉框所需的最小宽度
-        from PyQt5.QtGui import QFontMetrics
-        font_metrics = QFontMetrics(dropdown.font())
-        max_text_width = 200  # 设置一个最小宽度
-        
-        # 遍历所有选项，计算最大文字宽度
-        for option in options:
-            if option:  # 跳过空字符串
-                text_width = font_metrics.width(option)
-                # 添加左右内边距和下拉箭头的空间（大约50像素）
-                text_width += 50
-                max_text_width = max(max_text_width, text_width)
-        
-        # 设置下拉框的最小宽度
-        dropdown.setMinimumWidth(max_text_width)
-        
-        # 设置与CustomDropdown完全一致的样式，添加动态宽度支持
-        dropdown.setStyleSheet("""
-            QComboBox {
+        # Create input field (read-only)
+        input_field = QLineEdit()
+        input_field.setReadOnly(True)
+        input_field.setText("请选择...")
+        input_field.setCursor(Qt.PointingHandCursor)
+        input_field.setStyleSheet("""
+            QLineEdit {
                 border: 1px solid #dcdfe6;
                 border-radius: 4px;
                 padding: 5px 10px;
                 background-color: white;
                 font-size: 13px;
-                color: #333333;
+                color: black;
                 min-height: 16px;
             }
-            QComboBox:hover {
+            QLineEdit:hover {
                 border-color: #c0c4cc;
             }
-            QComboBox:focus {
+            QLineEdit:focus {
                 border: 1px solid #409eff;
             }
-            QComboBox::drop-down {
-                width: 0px;
-                border: none;
-            }
-            QComboBox::down-arrow {
-                image: none;
-                width: 0;
-                height: 0;
-                border: none;
-            }
-            QComboBox QAbstractItemView {
-                border: none;
-                background: transparent;
-                outline: none;
-                selection-background-color: transparent;
-                min-width: """ + str(max_text_width) + """px;
-            }
-            QComboBox QAbstractItemView::item {
-                height: 28px;
-                padding-left: 10px;
-                color: #333333;
-                border: none;
-                background: transparent;
-                min-width: """ + str(max_text_width - 20) + """px;
-            }
-            QComboBox QAbstractItemView::item:hover {
-                background: #ecf5ff;
-            }
-            QComboBox QAbstractItemView::item:selected {
-                background: #edf5ff;
-                color: #409eff;
+        """)
+        dropdown_layout.addWidget(input_field)
+        
+        # Create popup window
+        popup = QWidget(self)
+        popup.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        popup.setAttribute(Qt.WA_ShowWithoutActivating)
+        popup.setFocusPolicy(Qt.NoFocus)
+        popup.setStyleSheet("""
+            QWidget {
+                border: 1px solid #dcdfe6;
+                border-radius: 4px;
+                background-color: white;
             }
         """)
+        popup_layout = QVBoxLayout(popup)
+        popup_layout.setContentsMargins(0, 0, 0, 0)
+        popup_layout.setSpacing(0)
         
-        # 添加选项到QComboBox
-        dropdown.addItems(options)
+        # Create list widget
+        list_widget = QListWidget()
+        list_widget.setFocusPolicy(Qt.StrongFocus)
+        list_widget.setFrameShape(QFrame.NoFrame)
+        list_widget.setStyleSheet("""
+            QListWidget {
+                border: none;
+                background-color: white;
+                outline: none;
+            }
+            QListWidget::item {
+                height: 28px;
+                padding-left: 10px;
+                color: black;
+                background-color: white;
+            }
+            QListWidget::item:hover {
+                background-color: #ecf5ff;
+            }
+            QListWidget::item:selected {
+                background-color: #edf5ff;
+                color: #409eff;
+            }
+            QScrollBar:vertical {
+                border: none;
+                background-color: #f0f0f0;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background-color: #c0c0c0;
+                min-height: 30px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background-color: #a0a0a0;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        """)
+        popup_layout.addWidget(list_widget)
+        popup.hide()
         
-        # 设置占位符文本，当没有选择任何项时显示
-        if options and options[0] == "":
-            dropdown.setCurrentIndex(0)
-            dropdown.setItemText(0, "请选择...")
-            # 隐藏第一个空选项，让它只作为占位符使用
-            dropdown.view().setRowHidden(0, True)
+        # Add options to list widget
+        for option in options:
+            if option.strip():  # 只添加非空的选项
+                item = QListWidgetItem(option)
+                list_widget.addItem(item)
+        
+        # Store references to prevent garbage collection (除了event_filter)
+        dropdown_widget.input_field = input_field
+        dropdown_widget.popup = popup
+        dropdown_widget.list_widget = list_widget
+        dropdown_widget._current_text = "请选择..."
+        
+        def update_list_items():
+            """更新列表项，根据当前选择状态决定是否显示'清空选择'"""
+            list_widget.clear()
             
-        # 处理选择变化，动态添加/移除"清空选择"选项
-        def handle_selection_change(index):
-            # 如果选择了"清空选择"选项（索引为1时），则清空选择
-            if index == 1 and dropdown.itemText(1) == "清空选择":
-                dropdown.blockSignals(True)  # 阻止信号，避免递归
-                dropdown.removeItem(1)  # 移除"清空选择"选项
-                dropdown.setCurrentIndex(0)  # 回到"请选择..."状态
-                dropdown.view().setRowHidden(0, True)  # 重新隐藏占位符
-                dropdown.blockSignals(False)  # 恢复信号
-            elif index > 0:  # 选择了实际选项
-                # 检查是否已经有"清空选择"选项
-                if dropdown.itemText(1) != "清空选择":
-                    dropdown.insertItem(1, "清空选择")
-                    dropdown.view().setRowHidden(0, True)  # 确保占位符保持隐藏
-                    
-        dropdown.currentIndexChanged.connect(handle_selection_change)
+            # 如果当前已选择了非默认项，则添加"清空选择"选项
+            current_text = getattr(dropdown_widget, '_current_text', "请选择...")
+            if current_text and current_text != "请选择...":
+                clear_item = QListWidgetItem("清空选择")
+                list_widget.addItem(clear_item)
+            
+            # 添加其他选项（过滤空字符串）
+            for option in options:
+                if option.strip():  # 只添加非空的选项
+                    item = QListWidgetItem(option)
+                    list_widget.addItem(item)
         
-        field_layout.addWidget(dropdown)
+        def show_list():
+            if len(options) == 0:
+                return
+            
+            # 更新列表项
+            update_list_items()
+            
+            if list_widget.count() == 0:
+                return
+            
+            # Update popup position
+            input_global_rect = QRect(
+                input_field.mapToGlobal(QPoint(0, 0)),
+                input_field.size()
+            )
+            
+            popup_width = input_global_rect.width()
+            item_count = min(list_widget.count(), 8)  # Show max 8 items
+            item_count = max(item_count, 1)
+            item_height = 28
+            popup_height = item_count * item_height
+            
+            x = input_global_rect.x()
+            y = input_global_rect.bottom() + 2
+            
+            popup.setGeometry(x, y, popup_width, popup_height)
+            popup.show()
+            popup.raise_()
+            list_widget.setFocus()
+        
+        def hide_list():
+            popup.hide()
+        
+        def on_item_selected(item):
+            selected_text = item.text()
+            if selected_text == "清空选择":
+                input_field.setText("请选择...")
+                dropdown_widget._current_text = "请选择..."
+            else:
+                input_field.setText(selected_text)
+                dropdown_widget._current_text = selected_text
+            hide_list()
+        
+        def toggle_list():
+            if popup.isVisible():
+                popup.hide()
+            else:
+                show_list()
+        
+        # Connect signals
+        input_field.mousePressEvent = lambda event: toggle_list()
+        list_widget.itemClicked.connect(on_item_selected)
+        
+        # Install event filter to handle clicks outside popup
+        class PopupEventFilter(QObject):
+            def __init__(self, popup_widget, input_widget):
+                super().__init__()
+                self.popup_widget = popup_widget
+                self.input_widget = input_widget
+            
+            def eventFilter(self, obj, event):
+                if event.type() == event.MouseButtonPress:
+                    if self.popup_widget.isVisible():
+                        global_pos = event.globalPos()
+                        if not self.popup_widget.geometry().contains(global_pos) and \
+                           not self.input_widget.geometry().contains(self.input_widget.mapFromGlobal(global_pos)):
+                            self.popup_widget.hide()
+                return False
+        
+        event_filter = PopupEventFilter(popup, input_field)
+        self.installEventFilter(event_filter)
+        
+        # 现在设置event_filter引用
+        dropdown_widget.event_filter = event_filter
+        
+        # Add currentText method to mimic QComboBox
+        def currentText():
+            return getattr(dropdown_widget, '_current_text', "请选择...")
+        dropdown_widget.currentText = currentText
+        
+        field_layout.addWidget(dropdown_widget)
         
         # 保存引用
-        setattr(self, f"{field_name}_combo", dropdown)
+        setattr(self, f"{field_name}_combo", dropdown_widget)
         layout.addWidget(field_container)
     
     def add_date_field(self, layout, label_text, field_name):
@@ -1096,7 +1200,7 @@ class SampleInfoDialog(QDialog):
                 padding: 5px 10px;
                 background-color: white;
                 font-size: 13px;
-                color: #333333;
+                color: black;
                 min-height: 16px;
             }
             QLineEdit:hover {
@@ -1119,32 +1223,54 @@ class SampleInfoDialog(QDialog):
                 QDialog {
                     background-color: white;
                     border-radius: 8px;
+                    color: black;
                 }
                 QCalendarWidget {
                     background-color: white;
                     selection-background-color: #409eff;
                     selection-color: white;
+                    color: black;
                 }
                 QCalendarWidget QTableView {
                     border: none;
                     background-color: white;
+                    color: black;
+                    gridline-color: #e0e0e0;
                 }
                 QCalendarWidget QWidget {
                     alternate-background-color: white;
+                    color: black;
                 }
                 QCalendarWidget QAbstractItemView:enabled {
                     background-color: white;
+                    color: black;
+                }
+                QCalendarWidget QAbstractItemView::item {
+                    color: black;
+                    background-color: white;
+                    border: none;
+                    padding: 5px;
+                }
+                QCalendarWidget QAbstractItemView::item:selected {
+                    background-color: #409eff;
+                    color: white;
+                }
+                QCalendarWidget QAbstractItemView::item:hover {
+                    background-color: #ecf5ff;
+                    color: black;
                 }
                 QCalendarWidget QToolButton {
                     background-color: transparent;
                     border: none;
-                    color: #333333;
+                    color: black;
                     font-size: 14px;
+                    font-weight: bold;
                     padding: 4px;
                 }
                 QCalendarWidget QToolButton:hover {
                     background-color: #f0f0f0;
                     border-radius: 4px;
+                    color: black;
                 }
                 QCalendarWidget QToolButton::menu-indicator {
                     image: none;
@@ -1162,6 +1288,7 @@ class SampleInfoDialog(QDialog):
                     border-radius: 4px;
                     padding: 2px 5px;
                     font-size: 14px;
+                    color: black;
                 }
                 QCalendarWidget QSpinBox::up-button {
                     width: 0px;
@@ -1182,6 +1309,13 @@ class SampleInfoDialog(QDialog):
                     image: none;
                     width: 0px;
                     height: 0px;
+                }
+                QCalendarWidget QHeaderView::section {
+                    background-color: #f5f5f5;
+                    color: black;
+                    border: 1px solid #e0e0e0;
+                    padding: 3px;
+                    font-weight: bold;
                 }
                 QPushButton {
                     background-color: #409eff;
@@ -1276,7 +1410,7 @@ class SampleInfoDialog(QDialog):
                 padding: 5px 10px;
                 background-color: white;
                 font-size: 13px;
-                color: #333333;
+                color: black;
                 min-height: 16px;
             }
             QLineEdit:hover {
@@ -1297,14 +1431,15 @@ class SampleInfoDialog(QDialog):
             dialog.setFixedSize(280, 260)
             dialog.setStyleSheet("""
                 QDialog {
-                    background-color: #f8f9fa;
-                    border: 1px solid #e9ecef;
+                    background-color: white;
+                    border: 1px solid #dcdfe6;
                     border-radius: 12px;
+                    color: black;
                 }
                 QLabel {
                     font-size: 18px;
                     font-weight: 500;
-                    color: #495057;
+                    color: black;
                     margin: 10px 0;
                 }
                 QPushButton {
@@ -1346,10 +1481,11 @@ class SampleInfoDialog(QDialog):
                 QListWidget {
                     border: none;
                     border-radius: 8px;
-                    background-color: #f8f9fa;
+                    background-color: white;
                     font-size: 14px;
                     font-weight: 500;
                     outline: none;
+                    color: black;
                 }
                 QListWidget::item {
                     height: 15px;
@@ -1357,7 +1493,8 @@ class SampleInfoDialog(QDialog):
                     border: none;
                     margin: 1px;
                     border-radius: 4px;
-                    background-color: transparent;
+                    background-color: white;
+                    color: black;
                 }
                 QListWidget::item:selected {
                     background-color: #409eff;
@@ -1365,7 +1502,8 @@ class SampleInfoDialog(QDialog):
                     border-radius: 6px;
                 }
                 QListWidget::item:hover:!selected {
-                    background-color: #e9ecef;
+                    background-color: #f0f0f0;
+                    color: black;
                 }
                 QScrollBar:vertical {
                     border: none;
@@ -1401,10 +1539,11 @@ class SampleInfoDialog(QDialog):
                 QListWidget {
                     border: none;
                     border-radius: 8px;
-                    background-color: #f8f9fa;
+                    background-color: white;
                     font-size: 14px;
                     font-weight: 500;
                     outline: none;
+                    color: black;
                 }
                 QListWidget::item {
                     height: 15px;
@@ -1412,7 +1551,8 @@ class SampleInfoDialog(QDialog):
                     border: none;
                     margin: 1px;
                     border-radius: 4px;
-                    background-color: transparent;
+                    background-color: white;
+                    color: black;
                 }
                 QListWidget::item:selected {
                     background-color: #409eff;
@@ -1420,7 +1560,8 @@ class SampleInfoDialog(QDialog):
                     border-radius: 6px;
                 }
                 QListWidget::item:hover:!selected {
-                    background-color: #e9ecef;
+                    background-color: #f0f0f0;
+                    color: black;
                 }
                 QScrollBar:vertical {
                     border: none;
@@ -1458,7 +1599,7 @@ class SampleInfoDialog(QDialog):
             clear_btn.setFixedSize(90, 36)
             clear_btn.setStyleSheet("""
                 QPushButton {
-                    background-color: #f8f9fa;
+                    background-color: white;
                     color: #6c757d;
                     border: 1px solid #dee2e6;
                     border-radius: 6px;
@@ -1651,7 +1792,7 @@ class SampleInfoDialog(QDialog):
                 background-color: white;
                 font-size: 13px;
                 min-height: 25px;
-                color: #28a745;
+                color: black;
             }
         """)
         
@@ -1683,7 +1824,7 @@ class SampleInfoDialog(QDialog):
                             padding: 5px 10px;
                             background-color: white;
                             font-size: 13px;
-                            color: #333333;
+                            color: black;
                             min-height: 16px;
                         }
                         QLineEdit:hover {
@@ -1791,7 +1932,7 @@ class ReferenceLibraryInfoDialog(QDialog):
         self.setFixedSize(700, 580)
         self.setStyleSheet("""
             QDialog {
-                background-color: #f8f9fa;
+                background-color: #f5f7fa;
                 border-radius: 5px;
             }
             QLabel {
@@ -1835,12 +1976,27 @@ class ReferenceLibraryInfoDialog(QDialog):
                 border: 1px solid #ddd;
                 border-radius: 4px;
                 padding: 3px 8px;
-                background-color: white;
+                background-color: white !important;
                 font-size: 14px;
                 min-height: 22px;
+                color: #333333;
+            }
+            QLineEdit:focus {
+                border-color: #409eff;
+            }
+            QTextEdit {
+                border: 1px solid #ddd;
+                border-radius: 4px;
+                padding: 8px;
+                background-color: white !important;
+                font-size: 14px;
+                color: #333333;
+            }
+            QTextEdit:focus {
+                border-color: #409eff;
             }
             QWidget {
-                background-color: #f8f9fa;
+                background-color: #f5f7fa;
             }
         """)
         
@@ -1880,6 +2036,7 @@ class ReferenceLibraryInfoDialog(QDialog):
         
         # 表单区域
         form_container = QWidget()
+        form_container.setStyleSheet("QWidget { background-color: #f5f7fa; }")
         form_layout = QVBoxLayout(form_container)
         form_layout.setContentsMargins(0, 0, 0, 0)
         form_layout.setSpacing(15)
