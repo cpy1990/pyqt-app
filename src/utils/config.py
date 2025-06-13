@@ -9,8 +9,8 @@ import json
 import logging
 from typing import Any, Dict, Optional, Union
 
-from src.utils.constants import CONFIG_DIR, APP_NAME, DEFAULT_ENCODING
-from src.utils.common import setup_logging
+from utils.constants import CONFIG_DIR, APP_NAME, DEFAULT_ENCODING
+from utils.common import setup_logging
 
 logger = logging.getLogger(__name__)
 

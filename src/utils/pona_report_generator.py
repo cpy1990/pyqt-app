@@ -1136,7 +1136,7 @@ class PONAReportGenerator(QObject):
         # 使用当前样品ID直接获取样品信息
         try:
             if self.current_sample_id is not None:
-                from src.models.sample_data import SampleData
+                from models.sample_data import SampleData
                 sample_data_mgr = SampleData()
                 sample = sample_data_mgr.get_sample(self.current_sample_id)
 
@@ -1223,7 +1223,7 @@ class PONAReportGenerator(QObject):
 
                 # 如果有样品ID，尝试获取样品数据
                 if current_sample_id:
-                    from src.models.sample_data import SampleData
+                    from models.sample_data import SampleData
                     sample_data_mgr = SampleData()
                     sample = sample_data_mgr.get_sample(current_sample_id)
 

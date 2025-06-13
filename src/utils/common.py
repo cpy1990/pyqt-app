@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QLabel, QVBoxLayout, QHBoxLayout, QFrame
 )
 
-from src.utils.constants import (
+from utils.constants import (
     APP_NAME, 
     ICONS_DIR, 
     LOGS_DIR, 

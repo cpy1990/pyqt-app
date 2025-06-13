@@ -1,16 +1,21 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup, QFileDialog)
+                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup, QFileDialog,
+                             QMainWindow, QStackedWidget, QSplitter)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
 from models.sample_data import SampleData
 from models.reference_library import ReferenceLibrary
 from utils.data_manager import DataManager
+from utils.logger import get_logger  # 添加logger导入
 import pandas as pd
 import os
 import math
+import sys
+
+logger = get_logger(__name__)  # 创建logger实例
 
 
 class CustomDropdown(QWidget):
@@ -379,6 +384,11 @@ class TableCellDropdown(CustomDropdown):
 
 
 class PONAAnalysisView(QWidget):
+    """PONA Analysis View with integrated result display functionality."""
+    
+    # 添加报告生成完成的信号
+    reportGenerated = pyqtSignal(dict)  # 信号：报告生成完成，传递报告信息字典
+    
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sample_data = SampleData()
@@ -4161,6 +4171,75 @@ class PONAResultDialog(QDialog):
                         message += f"{i}. {filename}\n"
                     
                     message += f"\n保存目录：\n{os.path.dirname(report_paths[0])}"
+                    
+                    # 收集报告信息并发射信号到报告管理页面
+                    try:
+                        # 获取样品信息
+                        sample_name = "未知样品"
+                        library_name = "未知标准库"
+                        reference_library_name = "未知参考峰标准库"
+                        
+                        # 获取当前选择的样品名称
+                        if hasattr(self, 'parent') and self.parent():
+                            parent_view = self.parent()
+                            
+                            # 获取样品名称 - 直接从显示文本获取，保留完整格式（包含日期）
+                            if hasattr(parent_view, 'sample_combo') and parent_view.sample_combo.currentText:
+                                display_text = parent_view.sample_combo.currentText
+                                if display_text and display_text != "请选择...":
+                                    sample_name = display_text  # 直接使用显示文本，保留完整格式
+                                else:
+                                    sample_name = "未知样品"
+                            else:
+                                sample_name = "未知样品"
+                            
+                            # 获取标准库名称 - 直接从显示文本获取
+                            if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentText:
+                                library_name = parent_view.library_combo.currentText
+                                if library_name == "请选择...":
+                                    library_name = "未知标准库"
+                            
+                            # 获取参考峰标准库名称 - 直接从显示文本获取
+                            if hasattr(parent_view, 'ref_library_combo') and parent_view.ref_library_combo.currentText:
+                                reference_library_name = parent_view.ref_library_combo.currentText
+                                if reference_library_name == "请选择...":
+                                    reference_library_name = "未知参考峰标准库"
+                        
+                        # 发射报告生成完成信号
+                        report_info = {
+                            "sample_name": sample_name,
+                            "library_name": library_name,
+                            "reference_library_name": reference_library_name,
+                            "report_files": report_paths
+                        }
+                        
+                        # 通过父视图（PONAAnalysisView）发射信号
+                        try:
+                            logger.info("开始发射报告生成信号...")
+                            logger.info(f"检查self.parent()存在性: {hasattr(self, 'parent')}")
+                            
+                            if hasattr(self, 'parent') and self.parent():
+                                parent_view = self.parent()
+                                logger.info(f"获取到父视图: {type(parent_view)}")
+                                logger.info(f"检查reportGenerated信号存在性: {hasattr(parent_view, 'reportGenerated')}")
+                                
+                                if hasattr(parent_view, 'reportGenerated'):
+                                    logger.info("准备发射信号...")
+                                    parent_view.reportGenerated.emit(report_info)
+                                    logger.info(f"发射报告生成完成信号: 样品={sample_name}, 标准库={library_name}, 参考峰库={reference_library_name}")
+                                else:
+                                    logger.error("父视图没有reportGenerated信号")
+                            else:
+                                logger.error("无法获取父视图")
+                        except Exception as e:
+                            logger.error(f"发射报告生成信号时出错: {e}")
+                            import traceback
+                            logger.error(f"错误堆栈: {traceback.format_exc()}")
+                        
+                    except Exception as e:
+                        logger.error(f"发射报告生成信号时出错: {e}")
+                        import traceback
+                        logger.error(f"错误堆栈: {traceback.format_exc()}")
                     
                     QMessageBox.information(self, "报告生成完成", message)
                 else:

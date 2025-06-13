@@ -11,7 +11,7 @@ import json
 import copy
 from pathlib import Path
 
-from src.utils.constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
+from utils.constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
 
 
 class ConfigManager:

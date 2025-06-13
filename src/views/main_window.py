@@ -6,6 +6,7 @@ from PyQt5.QtGui import QFont
 from components.sidebar import SidebarWidget
 from components.library_page import LibraryPage
 from components.placeholder_page import PlaceholderPage
+from views.reports_management_page import ReportsManagementPage
 from views.sample_import_view import SampleImportView
 from views.reference_library_view import ReferenceLibraryView
 from views.pona_analysis_view import PONAAnalysisView
@@ -61,7 +62,7 @@ class MainWindow(QMainWindow):
         self.sample_import_page = SampleImportView()
         self.reference_library_page = ReferenceLibraryView()
         self.pona_analysis_page = PONAAnalysisView()
-        self.reports_page = PlaceholderPage("报告管理")
+        self.reports_page = ReportsManagementPage()
 
         # Connect library page signals
         self.library_page.addButtonClicked.connect(self.on_add_library_clicked)
@@ -74,6 +75,9 @@ class MainWindow(QMainWindow):
         
         # 连接参考峰校正库页面的信号
         self.reference_library_page.libraryDeleted.connect(self.on_reference_library_deleted)
+        
+        # 连接PONA分析页面的报告生成信号到报告管理页面
+        self.pona_analysis_page.reportGenerated.connect(self.on_report_generated)
         
         # Add pages to stacked widget
         self.stacked_widget.addWidget(self.library_page)           # 索引 0: 导入标准库
@@ -100,6 +104,11 @@ class MainWindow(QMainWindow):
     def on_page_changed(self, index):
         """Handle page changes from sidebar."""
         self.stacked_widget.setCurrentIndex(index)
+        
+        # 如果切换到报告管理页面，刷新数据
+        if index == 4 and hasattr(self, 'reports_page'):  # 报告管理页面索引为4
+            logger.info("切换到报告管理页面，刷新数据")
+            self.reports_page.refresh_data()
     
     def update_library_data(self):
         """Update the library page with current data."""
@@ -142,6 +151,47 @@ class MainWindow(QMainWindow):
         """当参考峰校正库被删除时的处理"""
         # 这里可以添加相关的处理逻辑，比如通知其他页面更新
         pass
+    
+    def on_report_generated(self, report_info):
+        """处理报告生成完成的信号
+        
+        Args:
+            report_info: 包含报告信息的字典
+                - sample_name: 样品名称
+                - library_name: 标准库名称  
+                - reference_library_name: 参考峰标准库名称
+                - report_files: 报告文件路径列表
+        """
+        logger.info(f"收到报告生成完成信号: {report_info}")
+        
+        if hasattr(self, 'reports_page') and report_info:
+            logger.info("开始添加报告记录到报告管理页面")
+            
+            sample_name = report_info.get("sample_name", "未知样品")
+            library_name = report_info.get("library_name", "未知标准库")
+            reference_library_name = report_info.get("reference_library_name", "未知参考峰标准库")
+            report_files = report_info.get("report_files", [])
+            
+            logger.info(f"报告信息 - 样品: {sample_name}, 标准库: {library_name}, 参考峰库: {reference_library_name}, 文件数: {len(report_files)}")
+            
+            self.reports_page.add_report_record(
+                sample_name=sample_name,
+                library_name=library_name,
+                reference_library_name=reference_library_name,
+                report_files=report_files
+            )
+            logger.info(f"已添加报告记录到报告管理页面: {sample_name}")
+            
+            # 如果当前显示的是报告管理页面，强制刷新界面
+            if self.stacked_widget.currentIndex() == 4:  # 报告管理页面索引为4
+                logger.info("当前显示报告管理页面，强制刷新界面")
+                self.reports_page.refresh_data()
+        else:
+            if not hasattr(self, 'reports_page'):
+                logger.error("主窗口没有reports_page属性")
+            if not report_info:
+                logger.error("报告信息为空")
+            logger.warning("无法添加报告记录")
     
     def resizeEvent(self, event):
         """Handle window resize event."""

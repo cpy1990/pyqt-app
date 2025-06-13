@@ -22,6 +22,8 @@ from .oil_composition_report_generator import OilCompositionReportGenerator
 from .compound_ratio_report_generator import CompoundRatioReportGenerator
 from .heteroatom_composition_report_generator import HeteroatomCompositionReportGenerator
 from .report_generation_coordinator import ReportGenerationCoordinator
+from .constants import USER_DATA_DIR
+from .file_utils import ensure_dir
 
 logger = get_logger(__name__)
 
@@ -68,7 +70,7 @@ class MultiReportGenerator(QObject):
         Args:
             results_table: QTableWidget对象，包含分析结果
             library_file_path (str): 标准库文件路径
-            base_output_path (str, optional): 基础输出路径，如果为None则弹出保存对话框
+            base_output_path (str, optional): 基础输出路径，如果为None则使用默认的用户数据路径
             
         Returns:
             list: 生成的报告文件路径列表，失败时返回None
@@ -76,22 +78,14 @@ class MultiReportGenerator(QObject):
         try:
             self.progress_updated.emit(0, "开始生成三份PONA分析报告...")
 
-            # 如果没有指定基础输出路径，让用户选择保存目录
+            # 如果没有指定基础输出路径，使用默认的用户数据路径的reports文件夹
             if base_output_path is None:
-                from PyQt5.QtWidgets import QFileDialog
-                save_dir = QFileDialog.getExistingDirectory(
-                    None,
-                    "选择报告保存目录",
-                    "",
-                    QFileDialog.ShowDirsOnly
-                )
-                
-                if not save_dir:
-                    logger.info("用户取消了报告保存")
-                    return None
+                # 确保reports目录存在
+                reports_dir = os.path.join(USER_DATA_DIR, "reports")
+                ensure_dir(reports_dir)
                 
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                base_output_path = os.path.join(save_dir, f"PONA分析报告_{timestamp}")
+                base_output_path = os.path.join(reports_dir, f"PONA分析报告_{timestamp}")
             
             logger.info(f"报告将保存到: {base_output_path}")
 
@@ -214,6 +208,9 @@ class MultiReportGenerator(QObject):
                 # 完成
                 self.progress_updated.emit(100, "所有报告生成完成")
                 
+                # 清理临时PNG文件
+                self._cleanup_temporary_png_files()
+                
                 if generated_reports:
                     logger.info(f"成功生成 {len(generated_reports)} 份报告")
                     self.report_completed.emit(generated_reports)
@@ -290,3 +287,76 @@ class MultiReportGenerator(QObject):
             status_summary += f"，成功匹配 {successful_matches} 个（{match_rate:.1f}%）"
         
         return status_summary 
+    
+    def _cleanup_temporary_png_files(self):
+        """清理临时PNG文件"""
+        try:
+            png_files_deleted = []
+            
+            # 清理各个报告生成器可能生成的PNG文件
+            generators = [
+                self.single_report_generator,
+                self.composition_report_generator,
+                self.ratio_report_generator,
+                self.heteroatom_composition_generator
+            ]
+            
+            for generator in generators:
+                # 检查是否有_shared_chart_path属性
+                if hasattr(generator, '_shared_chart_path') and generator._shared_chart_path:
+                    chart_path = generator._shared_chart_path
+                    if os.path.exists(chart_path):
+                        try:
+                            os.remove(chart_path)
+                            png_files_deleted.append(os.path.basename(chart_path))
+                            logger.info(f"已删除报告生成器图表文件: {chart_path}")
+                        except Exception as e:
+                            logger.warning(f"删除报告生成器图表文件失败 {chart_path}: {e}")
+            
+            # 清理多个目录下的临时PNG文件
+            search_dirs = [
+                "resources",  # 项目resources目录
+                os.path.join(USER_DATA_DIR, "reports"),  # 用户数据reports目录
+                USER_DATA_DIR  # 用户数据根目录
+            ]
+            
+            import glob
+            # 匹配时间戳格式的PNG文件
+            png_patterns = [
+                "pona_chart_*.png",
+                "composition_distribution_*.png", 
+                "heteroatom_distribution_*.png",
+                "heteroatom_composition_distribution_*.png"
+            ]
+            
+            for search_dir in search_dirs:
+                if os.path.exists(search_dir):
+                    logger.info(f"正在清理目录: {search_dir}")
+                    
+                    for pattern in png_patterns:
+                        pattern_path = os.path.join(search_dir, pattern)
+                        matching_files = glob.glob(pattern_path)
+                        
+                        for file_path in matching_files:
+                            try:
+                                # 检查文件是否是最近生成的（1小时内）
+                                file_mtime = os.path.getmtime(file_path)
+                                current_time = datetime.now().timestamp()
+                                if current_time - file_mtime <= 3600:  # 1小时内的文件
+                                    os.remove(file_path)
+                                    png_files_deleted.append(os.path.basename(file_path))
+                                    logger.info(f"已删除临时PNG文件: {file_path}")
+                                else:
+                                    logger.info(f"跳过旧文件（超过1小时）: {file_path}")
+                            except Exception as e:
+                                logger.warning(f"删除临时PNG文件失败 {file_path}: {e}")
+            
+            if png_files_deleted:
+                logger.info(f"PNG文件清理完成，共删除 {len(png_files_deleted)} 个文件: {', '.join(png_files_deleted)}")
+            else:
+                logger.info("没有找到需要清理的PNG文件")
+                
+        except Exception as e:
+            logger.error(f"清理PNG文件时发生错误: {str(e)}")
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}") 

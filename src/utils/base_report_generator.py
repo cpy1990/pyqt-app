@@ -103,7 +103,7 @@ class BaseReportGenerator(QObject):
 
         try:
             if self.current_sample_id is not None:
-                from src.models.sample_data import SampleData
+                from models.sample_data import SampleData
                 sample_data_mgr = SampleData()
                 sample = sample_data_mgr.get_sample(self.current_sample_id)
 
