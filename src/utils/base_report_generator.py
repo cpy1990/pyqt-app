@@ -14,6 +14,7 @@ import pandas as pd
 from datetime import datetime
 from PyQt5.QtCore import QObject, pyqtSignal
 from .logger import get_logger
+from .resource_manager import get_resource_path, get_report_template_path, verify_resource_exists
 import docx
 from docx.shared import Pt, Inches
 import tempfile

@@ -12,6 +12,7 @@ PONA分析报告生成器 - 油品族组成和碳数分析报告
 """
 
 import os
+import sys
 import pandas as pd
 from datetime import datetime
 from .logger import get_logger
@@ -19,6 +20,9 @@ from .base_report_generator import BaseReportGenerator
 import docx
 import shutil
 from docx.shared import Inches, Pt
+
+# 使用统一的资源管理器
+from .resource_manager import get_resource_path, get_report_template_path
 
 logger = get_logger(__name__)
 
@@ -59,11 +63,9 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 raise ValueError("没有可生成报告的数据")
 
             # 模板文件路径
-            template_path = os.path.join("resources", "report_template", "PONA分析报告–油品族组成和碳数分析报告.docx")
+            template_path = get_report_template_path("PONA分析报告–油品族组成和碳数分析报告.docx")
 
             logger.info(f"使用模板文件: {template_path}")
-            if not os.path.exists(template_path):
-                raise FileNotFoundError(f"报告模板文件不存在: {template_path}")
 
             # 如果没有指定输出路径，自动生成文件名
             if output_path is None:

@@ -40,6 +40,14 @@ import docx  # 导入python-docx
 from docx.shared import Pt, Cm, Inches  # 导入文档样式单位
 import shutil  # 用于文件复制
 import tempfile  # 用于临时文件处理
+import sys
+import logging
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+
+# 使用统一的资源管理器
+from .resource_manager import get_resource_path, get_report_template_path
 
 logger = get_logger(__name__)
 
@@ -931,11 +939,9 @@ class PONAReportGenerator(QObject):
                 raise ValueError("没有可生成报告的数据")
 
             # 模板文件路径
-            template_path = os.path.join("resources", "report_template", "PONA分析报告–单体分析报告.docx")
+            template_path = get_report_template_path("PONA分析报告–单体分析报告.docx")
 
             logger.info(f"使用模板文件: {template_path}")
-            if not os.path.exists(template_path):
-                raise FileNotFoundError(f"报告模板文件不存在: {template_path}")
 
             # 如果没有指定输出路径，自动生成文件名
             if output_path is None:
