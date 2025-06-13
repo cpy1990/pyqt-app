@@ -52,7 +52,8 @@ If you prefer to build manually:
    ```
 3. Build Exe:
    ```bash
-   pyinstaller -F -w --clean --paths=src run.py
+   pyinstaller -F -w --clean --paths=src --add-data "resources;resources" run.py
+   -w控制是否隐藏日志
    ```
 ## Data Storage
 
