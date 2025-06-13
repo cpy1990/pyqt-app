@@ -108,7 +108,7 @@ venv.bak/
 *.qmlc
 
 # Application resources - user data
-/resources
-!/resources/report_template
+resources/*
+!resources/report_template/
 .DS_Store
 .idea
