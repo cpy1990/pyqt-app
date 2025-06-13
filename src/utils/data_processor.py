@@ -483,24 +483,56 @@ class PONADataProcessor(QObject):
             if original_carbon_col and original_hydrogen_col:
                 logger.info(f"检测到原始碳氢含量数据列: {original_carbon_col}, {original_hydrogen_col}")
                 
-                # 直接使用原始数据，不重新计算
-                for idx in valid_rows:
-                    carbon_content = self._safe_float(result_data.loc[idx, original_carbon_col])
-                    hydrogen_content = self._safe_float(result_data.loc[idx, original_hydrogen_col])
-                    
-                    if carbon_content > 0 and hydrogen_content > 0:
-                        result_data.at[idx, '样品碳含量(C%)'] = round(carbon_content, 4)
-                        result_data.at[idx, '样品氢含量(H%)'] = round(hydrogen_content, 4)
+                # 查找第一个有效的碳氢含量值
+                carbon_content = None
+                hydrogen_content = None
                 
-                logger.info("使用原始碳氢含量数据，跳过重新计算")
-                return
+                # 遍历所有行查找有效的碳氢含量
+                for i in range(len(result_data)):
+                    if carbon_content is None:
+                        carbon_val = self._safe_float(result_data.iloc[i][original_carbon_col])
+                        if carbon_val > 0:
+                            carbon_content = carbon_val
+                            logger.info(f"从第{i+1}行获取碳含量: {carbon_content}")
+                    
+                    if hydrogen_content is None:
+                        hydrogen_val = self._safe_float(result_data.iloc[i][original_hydrogen_col])
+                        if hydrogen_val > 0:
+                            hydrogen_content = hydrogen_val
+                            logger.info(f"从第{i+1}行获取氢含量: {hydrogen_content}")
+                    
+                    # 如果都找到了就停止
+                    if carbon_content is not None and hydrogen_content is not None:
+                        break
+                
+                # 如果找到了有效的碳氢含量，应用到所有有效行
+                if carbon_content is not None and carbon_content > 0:
+                    for idx in valid_rows:
+                        result_data.at[idx, '样品碳含量(C%)'] = round(carbon_content, 4)
+                    logger.info(f"应用碳含量 {carbon_content:.4f}% 到 {len(valid_rows)} 行")
+                
+                if hydrogen_content is not None and hydrogen_content > 0:
+                    for idx in valid_rows:
+                        result_data.at[idx, '样品氢含量(H%)'] = round(hydrogen_content, 4)
+                    logger.info(f"应用氢含量 {hydrogen_content:.4f}% 到 {len(valid_rows)} 行")
+                
+                # 如果成功获取了碳氢含量，直接返回，不需要重新计算
+                if carbon_content is not None and hydrogen_content is not None:
+                    logger.info("使用原始碳氢含量数据，跳过重新计算")
+                    return
 
-            # 如果没有原始数据，则进行传统计算
-            logger.info("未找到原始碳氢含量数据，进行基于分子式的计算")
+            # 如果没有原始数据或原始数据无效，则进行传统计算
+            logger.info("未找到有效的原始碳氢含量数据，进行基于分子式的计算")
             self._calculate_element_content_from_formula(result_data, valid_rows)
 
         except Exception as e:
             logger.error(f"计算元素含量时发生错误: {str(e)}")
+            # 如果出错，尝试基于分子式计算
+            try:
+                logger.info("尝试基于分子式计算元素含量")
+                self._calculate_element_content_from_formula(result_data, valid_rows)
+            except Exception as e2:
+                logger.error(f"基于分子式计算元素含量也失败: {str(e2)}")
 
     def _calculate_element_content_from_formula(self, result_data, valid_rows):
         """基于分子式计算元素含量"""
@@ -563,12 +595,18 @@ class PONADataProcessor(QObject):
                 'N': '氮'
             }
 
-            # 对所有有效行应用相同的元素含量值
+            # 对所有有效行应用相同的元素含量值（整体样品的元素含量）
             for element in ['C', 'H', 'O', 'S', 'N']:
                 col_name = f'样品{element_name_mapping[element]}含量({element}%)'
                 if col_name in result_data.columns:
                     element_content = (total_element_masses[element] / total_sample_mass * 100)
-                    result_data.loc[valid_rows, col_name] = round(element_content, 4)
+                    # 将计算得到的元素含量设置到所有有效行
+                    for idx in valid_rows:
+                        result_data.at[idx, col_name] = round(element_content, 4)
+                    
+                    logger.info(f"计算{element_name_mapping[element]}元素含量: {element_content:.4f}% (应用到{len(valid_rows)}行)")
+        else:
+            logger.warning("总样品质量为0，无法计算元素含量")
 
     def _get_valid_rows_with_library_data(self, enriched_data):
         """获取有标准库数据的有效行索引"""

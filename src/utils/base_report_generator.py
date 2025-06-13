@@ -1053,24 +1053,59 @@ class BaseReportGenerator(QObject):
             # 5. 碳元素含量 - 优先使用原始数据，然后使用计算值
             carbon_content_value = None
             
-            # 首先尝试从原始的中间表格数据中获取（如果存在的话）
+            # 方法1：尝试从原始数据中获取整体样品的碳含量
             if hasattr(self, 'original_results_data') and self.original_results_data is not None:
-                # 查找原始数据中的碳含量列
+                logger.info(f"原始数据列: {list(self.original_results_data.columns)}")
                 for col in self.original_results_data.columns:
                     if '碳' in str(col) and ('含量' in str(col) or '%' in str(col)):
                         try:
-                            carbon_content_value = pd.to_numeric(self.original_results_data[col].iloc[0], errors='coerce')
+                            # 查找第一个有效的碳含量值
+                            for i in range(len(self.original_results_data)):
+                                carbon_content_value = pd.to_numeric(self.original_results_data[col].iloc[i], errors='coerce')
+                                if pd.notna(carbon_content_value) and carbon_content_value > 0:
+                                    logger.info(f"从原始数据第{i+1}行获取碳元素含量: {carbon_content_value}")
+                                    break
                             if pd.notna(carbon_content_value) and carbon_content_value > 0:
-                                logger.info(f"从原始数据获取碳元素含量: {carbon_content_value}")
                                 break
                         except (IndexError, TypeError):
                             continue
             
-            # 如果原始数据中没有找到，使用当前数据
-            if carbon_content_value is None or pd.isna(carbon_content_value):
-                if carbon_content_column and valid_rows:
-                    carbon_content_value = pd.to_numeric(self.analysis_results.loc[valid_rows[0], carbon_content_column], errors='coerce')
-                    logger.info(f"从处理后数据获取碳元素含量: {carbon_content_value}")
+            # 方法2：尝试从处理后数据中获取碳含量
+            if (carbon_content_value is None or pd.isna(carbon_content_value) or carbon_content_value <= 0) and carbon_content_column:
+                logger.info(f"尝试从处理后数据获取碳含量，列名: {carbon_content_column}")
+                for idx in valid_rows:
+                    carbon_content_value = pd.to_numeric(self.analysis_results.loc[idx, carbon_content_column], errors='coerce')
+                    if pd.notna(carbon_content_value) and carbon_content_value > 0:
+                        logger.info(f"从处理后数据第{idx}行获取碳元素含量: {carbon_content_value}")
+                        break
+            
+            # 方法3：基于分子式计算整体样品的碳含量
+            if carbon_content_value is None or pd.isna(carbon_content_value) or carbon_content_value <= 0:
+                logger.info("尝试基于分子式计算碳含量")
+                total_carbon_mass = 0.0
+                total_sample_mass = 0.0
+                atomic_weight_carbon = 12.01
+                
+                for idx in valid_rows:
+                    row = self.analysis_results.loc[idx]
+                    mass_percent = pd.to_numeric(row.get(mass_percent_column, 0), errors='coerce') / 100
+                    carbon_count = pd.to_numeric(row.get('碳数', 0), errors='coerce')
+                    molecular_weight = pd.to_numeric(row.get('分子量  （四位小数）', 0), errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(carbon_count) and pd.notna(molecular_weight) and mass_percent > 0 and molecular_weight > 0:
+                        # 计算该化合物的碳质量贡献
+                        carbon_mass_in_compound = carbon_count * atomic_weight_carbon
+                        carbon_mass_fraction = carbon_mass_in_compound / molecular_weight
+                        carbon_contribution = mass_percent * carbon_mass_fraction
+                        
+                        total_carbon_mass += carbon_contribution
+                        total_sample_mass += mass_percent
+                        
+                        logger.debug(f"行{idx}: 质量%={mass_percent:.4f}, 碳数={carbon_count}, 分子量={molecular_weight}, 碳贡献={carbon_contribution:.6f}")
+                
+                if total_sample_mass > 0:
+                    carbon_content_value = (total_carbon_mass / total_sample_mass) * 100
+                    logger.info(f"基于分子式计算碳含量: {total_carbon_mass:.6f} / {total_sample_mass:.6f} = {carbon_content_value:.4f}%")
             
             if pd.notna(carbon_content_value) and carbon_content_value > 0:
                 properties['carbon_content'] = f"{carbon_content_value:.2f}"
@@ -1082,24 +1117,58 @@ class BaseReportGenerator(QObject):
             # 6. 氢元素含量 - 优先使用原始数据，然后使用计算值
             hydrogen_content_value = None
             
-            # 首先尝试从原始的中间表格数据中获取（如果存在的话）
+            # 方法1：尝试从原始数据中获取整体样品的氢含量
             if hasattr(self, 'original_results_data') and self.original_results_data is not None:
-                # 查找原始数据中的氢含量列
                 for col in self.original_results_data.columns:
                     if '氢' in str(col) and ('含量' in str(col) or '%' in str(col)):
                         try:
-                            hydrogen_content_value = pd.to_numeric(self.original_results_data[col].iloc[0], errors='coerce')
+                            # 查找第一个有效的氢含量值
+                            for i in range(len(self.original_results_data)):
+                                hydrogen_content_value = pd.to_numeric(self.original_results_data[col].iloc[i], errors='coerce')
+                                if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
+                                    logger.info(f"从原始数据第{i+1}行获取氢元素含量: {hydrogen_content_value}")
+                                    break
                             if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
-                                logger.info(f"从原始数据获取氢元素含量: {hydrogen_content_value}")
                                 break
                         except (IndexError, TypeError):
                             continue
             
-            # 如果原始数据中没有找到，使用当前数据
-            if hydrogen_content_value is None or pd.isna(hydrogen_content_value):
-                if hydrogen_content_column and valid_rows:
-                    hydrogen_content_value = pd.to_numeric(self.analysis_results.loc[valid_rows[0], hydrogen_content_column], errors='coerce')
-                    logger.info(f"从处理后数据获取氢元素含量: {hydrogen_content_value}")
+            # 方法2：尝试从处理后数据中获取氢含量
+            if (hydrogen_content_value is None or pd.isna(hydrogen_content_value) or hydrogen_content_value <= 0) and hydrogen_content_column:
+                logger.info(f"尝试从处理后数据获取氢含量，列名: {hydrogen_content_column}")
+                for idx in valid_rows:
+                    hydrogen_content_value = pd.to_numeric(self.analysis_results.loc[idx, hydrogen_content_column], errors='coerce')
+                    if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
+                        logger.info(f"从处理后数据第{idx}行获取氢元素含量: {hydrogen_content_value}")
+                        break
+            
+            # 方法3：基于分子式计算整体样品的氢含量
+            if hydrogen_content_value is None or pd.isna(hydrogen_content_value) or hydrogen_content_value <= 0:
+                logger.info("尝试基于分子式计算氢含量")
+                total_hydrogen_mass = 0.0
+                total_sample_mass = 0.0
+                atomic_weight_hydrogen = 1.008
+                
+                for idx in valid_rows:
+                    row = self.analysis_results.loc[idx]
+                    mass_percent = pd.to_numeric(row.get(mass_percent_column, 0), errors='coerce') / 100
+                    hydrogen_count = pd.to_numeric(row.get('氢数', 0), errors='coerce')
+                    molecular_weight = pd.to_numeric(row.get('分子量  （四位小数）', 0), errors='coerce')
+                    
+                    if pd.notna(mass_percent) and pd.notna(hydrogen_count) and pd.notna(molecular_weight) and mass_percent > 0 and molecular_weight > 0:
+                        # 计算该化合物的氢质量贡献
+                        hydrogen_mass_in_compound = hydrogen_count * atomic_weight_hydrogen
+                        hydrogen_mass_fraction = hydrogen_mass_in_compound / molecular_weight
+                        hydrogen_contribution = mass_percent * hydrogen_mass_fraction
+                        
+                        total_hydrogen_mass += hydrogen_contribution
+                        total_sample_mass += mass_percent
+                        
+                        logger.debug(f"行{idx}: 质量%={mass_percent:.4f}, 氢数={hydrogen_count}, 分子量={molecular_weight}, 氢贡献={hydrogen_contribution:.6f}")
+                
+                if total_sample_mass > 0:
+                    hydrogen_content_value = (total_hydrogen_mass / total_sample_mass) * 100
+                    logger.info(f"基于分子式计算氢含量: {total_hydrogen_mass:.6f} / {total_sample_mass:.6f} = {hydrogen_content_value:.4f}%")
             
             if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
                 properties['hydrogen_content'] = f"{hydrogen_content_value:.2f}"
