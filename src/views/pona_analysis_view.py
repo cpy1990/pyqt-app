@@ -3384,16 +3384,20 @@ class PONAResultDialog(QDialog):
         completed_count = 0
         questionable_count = 0
         adjusted_count = 0
+        reference_peak_count = 0  # 新增：参考峰计数
         needs_adjustment_count = 0
         error_count = 0
+        unprocessed_count = 0  # 新增：未处理的行数
         
         # Area sums by status
         success_area = 0
         completed_area = 0
         questionable_area = 0
         adjusted_area = 0
+        reference_peak_area = 0  # 新增：参考峰面积
         needs_adjustment_area = 0
         error_area = 0
+        unprocessed_area = 0  # 新增：未处理的面积
         total_area = 0
         
         for row in range(self.results_table.rowCount()):
@@ -3410,71 +3414,96 @@ class PONAResultDialog(QDialog):
                     except (ValueError, TypeError):
                         pass
             
-            if status_cell:
-                status_text = status_cell.text()
-                if status_text == "匹配成功":
-                    success_count += 1
-                    success_area += area_value
-                elif status_text == "匹配完成":
-                    completed_count += 1
-                    completed_area += area_value
-                elif status_text == "匹配存疑":
-                    questionable_count += 1
-                    questionable_area += area_value
-                elif status_text == "校正匹配成功":
-                    adjusted_count += 1
-                    adjusted_area += area_value
-                elif status_text == "需调整":
-                    needs_adjustment_count += 1
-                    needs_adjustment_area += area_value
-                elif status_text == "错误":
-                    error_count += 1
-                    error_area += area_value
+            # 获取状态文本，如果为空则归类为"未处理"
+            status_text = ""
+            if status_cell and status_cell.text():
+                status_text = status_cell.text().strip()
+            
+            # 根据状态分类计数
+            if status_text == "匹配成功":
+                success_count += 1
+                success_area += area_value
+            elif status_text == "匹配完成":
+                completed_count += 1
+                completed_area += area_value
+            elif status_text == "匹配存疑":
+                questionable_count += 1
+                questionable_area += area_value
+            elif status_text == "校正匹配成功":
+                adjusted_count += 1
+                adjusted_area += area_value
+            elif status_text == "参考峰":
+                reference_peak_count += 1
+                reference_peak_area += area_value
+            elif status_text == "需调整":
+                needs_adjustment_count += 1
+                needs_adjustment_area += area_value
+            elif status_text == "错误":
+                error_count += 1
+                error_area += area_value
+            else:
+                # 空状态或其他未知状态都归类为"未处理"
+                unprocessed_count += 1
+                unprocessed_area += area_value
         
         total_compounds = self.results_table.rowCount()
         
-        # Calculate success and failure counts
-        successful_matches = success_count + completed_count + questionable_count + adjusted_count
-        failed_matches = needs_adjustment_count + error_count
+        # Calculate success and failure counts - 参考峰也算作匹配成功
+        successful_matches = success_count + completed_count + questionable_count + adjusted_count + reference_peak_count
+        failed_matches = needs_adjustment_count + error_count + unprocessed_count
+        unprocessed_matches = unprocessed_count
         
-        # Calculate percentages
+        # Calculate percentages - 确保所有行都被计入
         match_success_rate = (successful_matches / total_compounds) * 100 if total_compounds > 0 else 0
         match_failure_rate = (failed_matches / total_compounds) * 100 if total_compounds > 0 else 0
+        unprocessed_rate = (unprocessed_matches / total_compounds) * 100 if total_compounds > 0 else 0
         
         # Calculate area percentages
         success_area_percent = (success_area / total_area) * 100 if total_area > 0 else 0
         completed_area_percent = (completed_area / total_area) * 100 if total_area > 0 else 0
         questionable_area_percent = (questionable_area / total_area) * 100 if total_area > 0 else 0
         adjusted_area_percent = (adjusted_area / total_area) * 100 if total_area > 0 else 0
+        reference_peak_area_percent = (reference_peak_area / total_area) * 100 if total_area > 0 else 0
         needs_adjustment_area_percent = (needs_adjustment_area / total_area) * 100 if total_area > 0 else 0
         error_area_percent = (error_area / total_area) * 100 if total_area > 0 else 0
+        unprocessed_area_percent = (unprocessed_area / total_area) * 100 if total_area > 0 else 0
         
-        # Calculate totals
-        successful_area = success_area + completed_area + questionable_area + adjusted_area
-        failed_area = needs_adjustment_area + error_area
+        # Calculate totals - 参考峰也算作成功匹配
+        successful_area = success_area + completed_area + questionable_area + adjusted_area + reference_peak_area
+        failed_area = needs_adjustment_area + error_area + unprocessed_area_percent
         
         successful_area_percent = (successful_area / total_area) * 100 if total_area > 0 else 0
         failed_area_percent = (failed_area / total_area) * 100 if total_area > 0 else 0
+        
+        # 验证总计是否为100%
+        total_count_percent = match_success_rate + match_failure_rate + unprocessed_rate
+        total_area_percent_check = successful_area_percent + failed_area_percent + unprocessed_area_percent
         
         # Format message for the dialog
         status_message = (
             f"<b>匹配情况（数量及百分比）</b><br><br>"
             f"匹配成功：{successful_matches}/{total_compounds} ({match_success_rate:.1f}%)<br>"
+            f"- 参考峰: {reference_peak_count}<br>"
             f"- 匹配成功: {success_count}<br>"
             f"- 匹配完成: {completed_count}<br>"
             f"- 匹配存疑: {questionable_count}<br>"
             f"- 校正匹配成功: {adjusted_count}<br><br>"
             f"匹配失败：{failed_matches}/{total_compounds} ({match_failure_rate:.1f}%)<br>"
-            f"- 需调整: {needs_adjustment_count}<br><br>"
+            f"- 需调整: {needs_adjustment_count}<br>"
+            f"- 错误: {error_count}<br>"
+            f"- 未处理：{unprocessed_matches}<br>"
             
             f"<b>匹配情况（峰面积百分比）</b><br><br>"
             f"匹配成功：{successful_area_percent:.1f}%<br>"
+            f"- 参考峰: {reference_peak_area_percent:.1f}%<br>"
             f"- 匹配成功: {success_area_percent:.1f}%<br>"
             f"- 匹配完成: {completed_area_percent:.1f}%<br>"
             f"- 匹配存疑: {questionable_area_percent:.1f}%<br>"
-            f"- 校正匹配成功: {adjusted_area_percent:.1f}%<br><br>"
+            f"- 校正匹配成功: {adjusted_area_percent:.1f}%<br><br?"
             f"匹配失败：{failed_area_percent:.1f}%<br>"
-            f"- 需调整: {needs_adjustment_area_percent:.1f}%"
+            f"- 需调整: {needs_adjustment_area_percent:.1f}%<br>"
+            f"- 错误: {error_area_percent:.1f}%<br>"
+            f"- 未处理：{unprocessed_area_percent:.1f}%<br><br>"
         )
         
         # Show message box with HTML formatting
