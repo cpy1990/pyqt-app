@@ -4209,11 +4209,11 @@ class PONAResultDialog(QDialog):
                         filename = os.path.basename(path)
                         message += f"{i}. {filename}\n"
                     
-                    message += f"\n默认保存目录：\n{os.path.dirname(report_paths[0])}"
+                    # message += f"\n默认保存目录：\n{os.path.dirname(report_paths[0])}"
                     
                     # 如果有用户选择的路径，添加到消息中
-                    if user_selected_path and user_copy_paths:
-                        message += f"\n\n用户选择保存目录：\n{user_selected_path}"
+                    # if user_selected_path and user_copy_paths:
+                        # message += f"\n\n用户选择保存目录：\n{user_selected_path}"
                     
                     # 收集报告信息并发射信号到报告管理页面
                     try:
