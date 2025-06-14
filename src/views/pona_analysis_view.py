@@ -753,7 +753,7 @@ class PONAAnalysisView(QWidget):
                 self,
                 "甲烷出峰时间",
                 "请输入本次实验的甲烷出峰时间 (min):",
-                0.0, 0.0, 100.0, 3
+                0.0, 0.0, 12.0, 3
             )
             
             if not ok:

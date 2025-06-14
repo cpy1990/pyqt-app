@@ -703,7 +703,7 @@ class SampleInfoDialog(QDialog):
         instruction_layout = QHBoxLayout(instruction_container)
         instruction_layout.setContentsMargins(0, 0, 0, 0)
         
-        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填（有效范围：5.000～12.000）')
+        tip_label = QLabel('请按需补充样本信息，其中甲烷出峰时间必填（有效范围：0.000～12.000）')
         tip_label.setStyleSheet("color: #909399; font-size: 12px;")
         instruction_layout.addWidget(tip_label)
         
@@ -828,7 +828,7 @@ class SampleInfoDialog(QDialog):
         row8_layout = QHBoxLayout(row8)
         row8_layout.setContentsMargins(0, 0, 0, 0)
         row8_layout.setSpacing(20)
-        self.add_text_field(row8_layout, "甲烷出峰时间(5.000～12.000):", "methane_time", required=True)
+        self.add_text_field(row8_layout, "甲烷出峰时间(0.000～12.000):", "methane_time", required=True)
         self.add_combo_field(row8_layout, "色谱处理软件:", "chroma_software", 
                            ["", "Agilent MassHunter Workstation, V12.0", 
                             "Agilent Openlab CDS Chemstation Edition, C.01.10",
@@ -1812,8 +1812,8 @@ class SampleInfoDialog(QDialog):
         if methane_time:
             try:
                 methane_value = float(methane_time)
-                # 检查甲烷出峰时间是否在5.000到12.000范围内
-                methane_time_valid = 5.000 <= methane_value <= 12.000
+                # 检查甲烷出峰时间是否在0.000到12.000范围内
+                methane_time_valid = 0.000 <= methane_value <= 12.000
                 
                 # 更新甲烷出峰时间输入框的样式
                 if methane_time_valid:
@@ -1881,9 +1881,9 @@ class SampleInfoDialog(QDialog):
                 
             methane_value = float(methane_time)
             
-            # 检查甲烷出峰时间是否在5.000到12.000范围内
-            if not (5.000 <= methane_value <= 12.000):
-                MessageDialog.warning(self, '验证失败', '请核对"甲烷出峰时间"，该值必须在5.000到12.000范围内')
+            # 检查甲烷出峰时间是否在0.000到12.000范围内
+            if not (0.000 <= methane_value <= 12.000):
+                MessageDialog.warning(self, '验证失败', '请核对"甲烷出峰时间"，该值必须在0.000到12.000范围内')
                 return
                 
         except ValueError:
