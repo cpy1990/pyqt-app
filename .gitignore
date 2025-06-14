@@ -110,5 +110,6 @@ venv.bak/
 # Application resources - user data
 resources/*
 !resources/report_template/
+!resources/icons
 .DS_Store
 .idea
