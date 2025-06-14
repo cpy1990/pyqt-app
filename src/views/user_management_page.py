@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont, QIcon, QShowEvent
 from datetime import datetime
-from ..models.user_model import UserManager
+from ..models.user_model import UserManager, User
 from ..utils.resource_manager import get_menu_icon_path
 from ..utils.logger import get_logger
 
@@ -233,13 +233,13 @@ class UserManagementPage(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(4)  # 减少到4列
         self.table.setHorizontalHeaderLabels([
-            '用户名', '角色', '首次登录时间', '状态'
+            '用户名', '角色', '初始化时间', '状态'
         ])
         
         # Set table properties - 参考样品导入页面的设置
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)  # 用户名
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)  # 角色
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)  # 首次登录时间
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)  # 初始化时间
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)  # 状态
         
         self.table.setColumnWidth(0, 120)  # 用户名
@@ -395,14 +395,12 @@ class UserManagementPage(QWidget):
             role_item.setFlags(role_item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(0, 1, role_item)
             
-            # 首次登录时间
-            first_login = '未登录'
-            if current_user.first_login_at:
-                first_login = datetime.fromisoformat(current_user.first_login_at).strftime('%Y-%m-%d %H:%M')
-            first_login_item = QTableWidgetItem(first_login)
-            first_login_item.setTextAlignment(Qt.AlignCenter)
-            first_login_item.setFlags(first_login_item.flags() & ~Qt.ItemIsEditable)
-            self.table.setItem(0, 2, first_login_item)
+            # 初始化时间（固定显示）
+            initialization_time = datetime.fromisoformat(User.INITIALIZATION_TIME).strftime('%Y-%m-%d %H:%M')
+            init_time_item = QTableWidgetItem(initialization_time)
+            init_time_item.setTextAlignment(Qt.AlignCenter)
+            init_time_item.setFlags(init_time_item.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(0, 2, init_time_item)
             
             # 状态
             status = '正常' if current_user.is_valid() else '已失效'

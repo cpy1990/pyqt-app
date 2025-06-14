@@ -6,9 +6,11 @@ import json
 import os
 import hashlib
 import time
+import sys
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 from ..utils.logger import get_logger
+from ..utils.resource_manager import get_resource_path
 
 logger = get_logger(__name__)
 
@@ -16,8 +18,8 @@ logger = get_logger(__name__)
 class TimeValidator:
     """时间验证器 - 防止系统时间篡改"""
 
-    def __init__(self, timestamp_file: str = "data/.timestamp"):
-        self.timestamp_file = timestamp_file
+    def __init__(self, timestamp_file: str = ".timestamp"):
+        self.timestamp_file = get_resource_path(timestamp_file)
         self._ensure_timestamp_file()
 
     def _ensure_timestamp_file(self):
@@ -75,23 +77,23 @@ class TimeValidator:
             # 加载时间戳数据
             timestamp_data = self._load_timestamp_data()
             if not timestamp_data:
-                return False
+                sys.exit(0)  # 直接退出
 
             # 验证哈希
             expected_hash = self._generate_hash(timestamp_data['created'])
             if timestamp_data.get('hash') != expected_hash:
                 logger.warning("时间戳文件哈希验证失败，可能被篡改")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 检查时间是否倒退（系统时间被修改到过去）
             if current_time < timestamp_data.get('last_check', 0) - 60:  # 允许60秒误差
                 logger.warning("检测到系统时间倒退，可能被篡改")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 检查文件时间与系统时间的一致性
             if abs(current_time - file_mtime) > 86400:  # 超过1天差异
                 logger.warning("文件时间与系统时间差异过大")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 更新最后检查时间
             timestamp_data['last_check'] = current_time
@@ -101,23 +103,12 @@ class TimeValidator:
 
         except Exception as e:
             logger.error(f"时间验证失败: {e}")
-            return False
+            sys.exit(0)  # 直接退出
 
     def get_secure_now(self) -> datetime:
         """获取安全的当前时间"""
         if not self.is_time_valid():
-            # 如果检测到时间篡改，使用文件时间作为参考
-            try:
-                file_mtime = os.path.getmtime(self.timestamp_file)
-                timestamp_data = self._load_timestamp_data()
-                if timestamp_data:
-                    # 基于文件创建时间和修改时间计算相对安全的时间
-                    time_diff = file_mtime - timestamp_data['created']
-                    base_time = datetime.fromtimestamp(timestamp_data['created'])
-                    return base_time + timedelta(seconds=time_diff)
-            except Exception:
-                pass
-
+            sys.exit(0)  # 直接退出
         return datetime.now()
 
 
@@ -127,59 +118,53 @@ time_validator = TimeValidator()
 
 class User:
     """用户类"""
-
-    def __init__(self, username: str, password: str, role: str = "operator",
-                 created_at: str = None, first_login_at: str = None,
-                 valid_months: int = 4, is_active: bool = True):
+    
+    # 固定的初始化时间
+    INITIALIZATION_TIME = "2025-06-15T00:00:00.0"
+    
+    def __init__(self, username: str, password: str, role: str = "operator", 
+                 created_at: str = None, valid_months: int = 4, is_active: bool = True):
         self.username = username
         self.password_hash = self._hash_password(password) if not password.startswith('$') else password
         self.role = role
         self.created_at = created_at or time_validator.get_secure_now().isoformat()
-        self.first_login_at = first_login_at
-        self.valid_months = valid_months
+        self.valid_months = 4
         self.is_active = is_active
-
+    
     def _hash_password(self, password: str) -> str:
         """对密码进行哈希处理"""
         return hashlib.sha256(f"pyqt_app_{password}".encode()).hexdigest()
-
+    
     def verify_password(self, password: str) -> bool:
         """验证密码"""
         return self.password_hash == self._hash_password(password)
-
+    
     def is_valid(self) -> bool:
         """检查用户是否有效（未过期且激活）"""
         if not self.is_active:
-            return False
-
+            sys.exit(0)  # 用户未激活，直接退出
+        
         # 首先检查系统时间是否被篡改
         if not time_validator.is_time_valid():
-            logger.warning(f"用户 {self.username} 验证失败：检测到系统时间可能被篡改")
-            return False
-
-        if not self.first_login_at:
-            return True  # 还未首次登录，有效
-
+            sys.exit(0)  # 时间验证失败，直接退出
+        
         try:
-            first_login = datetime.fromisoformat(self.first_login_at)
-            expiry_date = first_login + timedelta(days=self.valid_months * 0)
+            # 使用固定的初始化时间进行有效期计算
+            initialization_time = datetime.fromisoformat(self.INITIALIZATION_TIME)
+            expiry_date = initialization_time + timedelta(days=self.valid_months * 30)
             current_time = time_validator.get_secure_now()
-
+            
             is_valid = current_time < expiry_date
             if not is_valid:
                 logger.info(
-                    f"用户 {self.username} 已过期：首次登录 {self.first_login_at}，当前时间 {current_time.isoformat()}")
-
+                    f"用户 {self.username} 已过期：初始化时间 {self.INITIALIZATION_TIME}，当前时间 {current_time.isoformat()}")
+                sys.exit(0)  # 用户已过期，直接退出
+            
             return is_valid
         except Exception as e:
             logger.error(f"验证用户有效期失败: {e}")
-            return False
-
-    def set_first_login(self):
-        """设置首次登录时间"""
-        if not self.first_login_at:
-            self.first_login_at = time_validator.get_secure_now().isoformat()
-
+            sys.exit(0)  # 验证失败，直接退出
+    
     def to_dict(self) -> Dict:
         """转换为字典"""
         return {
@@ -187,11 +172,10 @@ class User:
             'password_hash': self.password_hash,
             'role': self.role,
             'created_at': self.created_at,
-            'first_login_at': self.first_login_at,
             'valid_months': self.valid_months,
             'is_active': self.is_active
         }
-
+    
     @classmethod
     def from_dict(cls, data: Dict) -> 'User':
         """从字典创建用户对象"""
@@ -200,7 +184,6 @@ class User:
         user.password_hash = data['password_hash']
         user.role = data.get('role', 'operator')
         user.created_at = data.get('created_at')
-        user.first_login_at = data.get('first_login_at')
         user.valid_months = data.get('valid_months', 4)
         user.is_active = data.get('is_active', True)
         return user
@@ -209,9 +192,9 @@ class User:
 class UserManager:
     """用户管理器"""
 
-    def __init__(self, data_file: str = "data/users.json"):
-        self.data_file = data_file
-        self.integrity_file = data_file + ".integrity"  # 完整性验证文件
+    def __init__(self, data_file: str = "users.json"):
+        self.data_file = get_resource_path(data_file)
+        self.integrity_file = self.data_file + ".integrity"  # 完整性验证文件
         self.users: Dict[str, User] = {}
         self.current_user: Optional[User] = None
         self.is_tampered = False  # 标记是否检测到篡改
@@ -234,11 +217,10 @@ class UserManager:
             critical_data[username] = {
                 'username': user_data.get('username'),
                 'password_hash': user_data.get('password_hash'),
-                'first_login_at': user_data.get('first_login_at'),
                 'created_at': user_data.get('created_at'),
                 'valid_months': user_data.get('valid_months')
             }
-
+        
         # 生成确定性的哈希
         data_str = json.dumps(critical_data, sort_keys=True, separators=(',', ':'))
         salt = "pyqt_user_integrity_2024"
@@ -277,7 +259,7 @@ class UserManager:
             integrity_data = self._load_integrity_data()
             if not integrity_data:
                 logger.warning("缺少完整性验证文件")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 验证完整性数据本身的有效性
             expected_verification = hashlib.sha256(
@@ -286,12 +268,12 @@ class UserManager:
 
             if integrity_data.get('verification') != expected_verification:
                 logger.error("完整性验证文件被篡改")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 比较哈希值
             if current_hash != integrity_data['hash']:
                 logger.error("用户数据文件被篡改，哈希值不匹配")
-                return False
+                sys.exit(0)  # 直接退出
 
             # 检查文件修改时间
             if os.path.exists(self.data_file):
@@ -301,13 +283,13 @@ class UserManager:
                 # 如果文件修改时间比保存的时间戳新，说明文件被修改过
                 if file_mtime > saved_timestamp + 60:  # 允许60秒误差
                     logger.error(f"用户数据文件在完整性验证后被修改: 文件时间={file_mtime}, 验证时间={saved_timestamp}")
-                    return False
+                    sys.exit(0)  # 直接退出
 
             return True
 
         except Exception as e:
             logger.error(f"验证数据完整性失败: {e}")
-            return False
+            sys.exit(0)  # 直接退出
 
     def _load_users(self):
         """从文件加载用户数据"""
@@ -318,10 +300,7 @@ class UserManager:
 
                 # 验证数据完整性
                 if not self._verify_data_integrity(data):
-                    logger.error("用户数据完整性验证失败，可能被篡改")
-                    self.is_tampered = True  # 标记为已篡改
-                    self._handle_integrity_failure()
-                    return
+                    sys.exit(0)  # 直接退出
 
                 # 加载用户数据
                 for username, user_data in data.items():
@@ -329,10 +308,11 @@ class UserManager:
                 logger.info(f"已加载 {len(self.users)} 个用户")
         except Exception as e:
             logger.error(f"加载用户数据失败: {e}")
+            sys.exit(0)  # 直接退出
 
     def _handle_integrity_failure(self):
         """处理完整性验证失败"""
-        logger.critical("检测到用户数据被篡改，系统将拒绝所有登录请求")
+        logger.critical("检测到用户数据被篡改")
 
         # 备份被篡改的文件作为证据
         if os.path.exists(self.data_file):
@@ -344,7 +324,7 @@ class UserManager:
             except Exception as e:
                 logger.error(f"备份文件失败: {e}")
 
-        # 不清空用户数据，保持空状态以拒绝登录
+        sys.exit(0)  # 直接退出
 
     def _save_users(self):
         """保存用户数据到文件"""
@@ -383,41 +363,32 @@ class UserManager:
         """用户登录"""
         # 首先检查是否检测到篡改
         if self.is_tampered:
-            logger.warning(f"拒绝登录请求 - 系统检测到数据篡改: {username}")
-            return False, "系统安全异常，请联系管理员"
-
+            sys.exit(0)  # 直接退出
+        
         # 在登录时再次验证数据完整性
         if os.path.exists(self.data_file):
             try:
                 with open(self.data_file, 'r', encoding='utf-8') as f:
                     current_data = json.load(f)
                 if not self._verify_data_integrity(current_data):
-                    logger.error("登录时检测到数据被篡改")
-                    self.is_tampered = True
-                    return False, "系统安全异常，请联系管理员"
+                    sys.exit(0)  # 直接退出
             except Exception as e:
                 logger.error(f"登录时验证数据完整性失败: {e}")
-                return False, "系统异常，请联系管理员"
-
+                sys.exit(0)  # 直接退出
+        
         if username not in self.users:
             logger.warning(f"登录失败: 用户不存在 - {username}")
             return False, "用户名或密码错误"
-
+        
         user = self.users[username]
-
+        
         if not user.verify_password(password):
             logger.warning(f"登录失败: 密码错误 - {username}")
             return False, "用户名或密码错误"
-
+        
         if not user.is_valid():
-            logger.warning(f"登录失败: 用户已失效 - {username}")
-            return False, "登录失败，用户已经失效"
-
-        # 设置首次登录时间
-        if not user.first_login_at:
-            user.set_first_login()
-            self._save_users()  # 保存时会自动更新完整性验证
-
+            sys.exit(0)  # 用户无效，直接退出
+        
         self.current_user = user
         logger.info(f"用户登录成功: {username}")
         return True, "登录成功"
