@@ -8,9 +8,9 @@ import sys
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
 
-from views.main_window import MainWindow
-from utils.constants import APP_NAME, APP_VERSION
-from utils.logger import get_logger
+from .views.main_window import MainWindow
+from .utils.constants import APP_NAME, APP_VERSION
+from .utils.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -132,7 +132,8 @@ def main():
     # Create main window
     logger.info(f"Starting {APP_NAME} v{APP_VERSION}")
     window = MainWindow()
-    window.show()
+    # 不在这里显示窗口，让MainWindow自己控制何时显示
+    # window.show()  # 注释掉这行
     
     # Run application
     return app.exec_()

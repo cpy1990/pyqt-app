@@ -2,10 +2,10 @@ import os
 import shutil
 from PyQt5.QtCore import QObject, QDateTime
 
-from utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE, RESOURCES_DIR, IS_FROZEN
-from utils.file_utils import ensure_dir, read_json_file, write_json_file
-from utils.logger import get_logger
-from dialogs import AddLibraryDialog, ConfirmDialog, MessageDialog
+from ..utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE, RESOURCES_DIR, IS_FROZEN
+from ..utils.file_utils import ensure_dir, read_json_file, write_json_file
+from ..utils.logger import get_logger
+from ..dialogs import AddLibraryDialog, ConfirmDialog, MessageDialog
 
 logger = get_logger(__name__)
 

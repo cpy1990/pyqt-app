@@ -1,16 +1,17 @@
 """
-Configuration management module.
+Configuration management utilities.
 
-This module provides functionality for loading, saving, and managing application settings.
+This module provides functions for loading, saving, and managing application configuration.
+It handles configuration files, user preferences, and application settings.
 """
 
-import os
 import json
+import os
 import logging
 from typing import Any, Dict, Optional, Union
 
-from utils.constants import CONFIG_DIR, APP_NAME, DEFAULT_ENCODING
-from utils.common import setup_logging
+from .constants import CONFIG_DIR, APP_NAME, DEFAULT_ENCODING
+from .common import setup_logging
 
 logger = logging.getLogger(__name__)
 

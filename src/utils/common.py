@@ -1,13 +1,15 @@
 """
-Common utility functions and helpers.
+Common utility functions and classes for the application.
 
-This module provides general-purpose utility functions that can be used throughout the application.
+This module provides shared functionality that can be used across different
+parts of the application, including UI helpers, data processing utilities,
+and common constants.
 """
 
+import logging
 import os
 import sys
 import time
-import logging
 import datetime
 import traceback
 import platform
@@ -17,10 +19,10 @@ from PyQt5.QtCore import QSize, Qt, QUrl
 from PyQt5.QtGui import QIcon, QPixmap, QDesktopServices
 from PyQt5.QtWidgets import (
     QApplication, QMessageBox, QFileDialog, QWidget, 
-    QLabel, QVBoxLayout, QHBoxLayout, QFrame
+    QLabel, QVBoxLayout, QHBoxLayout, QFrame, QPushButton
 )
 
-from utils.constants import (
+from .constants import (
     APP_NAME, 
     ICONS_DIR, 
     LOGS_DIR, 

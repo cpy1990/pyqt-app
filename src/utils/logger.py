@@ -11,11 +11,11 @@ import os
 import sys
 from datetime import datetime
 
-from utils.constants import (
+from .constants import (
     LOG_DIR, LOG_FILE, LOG_FORMAT, LOG_LEVEL, 
     MAX_LOG_FILES, MAX_LOG_SIZE
 )
-from utils.config_manager import config_manager
+from .config_manager import config_manager
 
 
 class LoggerManager:

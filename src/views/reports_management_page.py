@@ -7,9 +7,9 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from utils.constants import USER_DATA_DIR
-from utils.file_utils import ensure_dir, read_json_file, write_json_file
-from utils.logger import get_logger
+from ..utils.constants import USER_DATA_DIR
+from ..utils.file_utils import ensure_dir, read_json_file, write_json_file
+from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
 

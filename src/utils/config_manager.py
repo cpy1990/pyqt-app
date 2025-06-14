@@ -1,17 +1,17 @@
 """
 Configuration manager for the application.
 
-This module provides a centralized way to load, save, and access application
-configuration values. It uses a singleton pattern to ensure only one instance
-exists throughout the application.
+This module handles loading, saving, and managing application configuration.
+It provides a centralized way to access and modify configuration settings.
 """
 
-import os
-import json
 import copy
-from pathlib import Path
+import json
+import os
+import threading
+from typing import Any, Dict, Optional
 
-from utils.constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
+from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
 
 
 class ConfigManager:

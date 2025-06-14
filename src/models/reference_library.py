@@ -3,9 +3,9 @@ import shutil
 import pandas as pd
 from PyQt5.QtCore import QObject, QDateTime
 
-from utils.constants import USER_DATA_DIR
-from utils.file_utils import ensure_dir, read_json_file, write_json_file
-from utils.logger import get_logger
+from ..utils.constants import USER_DATA_DIR
+from ..utils.file_utils import ensure_dir, read_json_file, write_json_file
+from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
 

@@ -2,14 +2,14 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
                              QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
                              QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup, QFileDialog,
-                             QMainWindow, QStackedWidget, QSplitter)
+                             QMainWindow, QStackedWidget, QSplitter, QScrollArea)
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
-from models.sample_data import SampleData
-from models.reference_library import ReferenceLibrary
-from utils.data_manager import DataManager
-from utils.logger import get_logger  # 添加logger导入
+from ..models.sample_data import SampleData
+from ..models.reference_library import ReferenceLibrary
+from ..utils.data_manager import DataManager
+from ..utils.logger import get_logger  # 添加logger导入
 import pandas as pd
 import os
 import math
