@@ -9,8 +9,8 @@ import time
 import sys
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
-from ..utils.logger import get_logger
-from ..utils.resource_manager import get_resource_path
+from utils.logger import get_logger
+from utils.resource_manager import get_resource_path
 
 logger = get_logger(__name__)
 
@@ -127,7 +127,7 @@ class User:
         self.username = username
         self.password_hash = self._hash_password(password) if not password.startswith('$') else password
         self.role = role
-        self.created_at = created_at or time_validator.get_secure_now().isoformat()
+        self.created_at = created_at
         self.valid_months = valid_months
         self.is_active = is_active
     
@@ -144,15 +144,15 @@ class User:
         if not self.is_active:
             sys.exit(0)  # 用户未激活，直接退出
         
-        # 首先检查系统时间是否被篡改
-        if not time_validator.is_time_valid():
-            sys.exit(0)  # 时间验证失败，直接退出
+        # # 首先检查系统时间是否被篡改
+        # if not time_validator.is_time_valid():
+        #     sys.exit(0)  # 时间验证失败，直接退出
         
         try:
             # 使用固定的初始化时间进行有效期计算
             initialization_time = datetime.fromisoformat(self.INITIALIZATION_TIME)
             expiry_date = initialization_time + timedelta(days=self.valid_months * 30)
-            current_time = time_validator.get_secure_now()
+            current_time = datetime.now()
             
             is_valid = current_time < expiry_date
             if not is_valid:

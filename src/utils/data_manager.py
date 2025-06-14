@@ -2,9 +2,9 @@ import os
 import json
 import shutil
 from PyQt5.QtCore import QObject, QDateTime
-from .file_utils import ensure_dir, read_json_file, write_json_file
-from .logger import get_logger
-from .constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE
+from utils.file_utils import ensure_dir, read_json_file, write_json_file
+from utils.logger import get_logger
+from utils.constants import LIBRARY_FILES_DIR, LIBRARY_DATA_FILE
 
 logger = get_logger(__name__)
 

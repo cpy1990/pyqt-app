@@ -6,10 +6,10 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
 from PyQt5.QtCore import QFile
-from ..models.sample_data import SampleData
-from ..models.reference_library import ReferenceLibrary
-from ..utils.data_manager import DataManager
-from ..utils.logger import get_logger  # 添加logger导入
+from models.sample_data import SampleData
+from models.reference_library import ReferenceLibrary
+from utils.data_manager import DataManager
+from utils.logger import get_logger  # 添加logger导入
 import pandas as pd
 import os
 import math
@@ -578,7 +578,9 @@ class PONAAnalysisView(QWidget):
         for sample in samples:
             # Format: Sample Name (Import Date)
             display_text = f"{sample['name']} ({sample['import_date']})"
-            self.sample_combo.addItem(display_text, sample['id'])
+            # 使用unique_id作为数据，以确保在报告生成时能正确识别样品
+            unique_id = sample.get('unique_id', sample['id'])
+            self.sample_combo.addItem(display_text, unique_id)
 
         # 设置一个标志，表示是否找到之前选中的项    
         found_previous_selection = False
@@ -693,12 +695,14 @@ class PONAAnalysisView(QWidget):
             return False
 
         # 从列表中找到对应样品，并设置为当前选中
+        # 注意：现在combo box中存储的是unique_id，所以需要匹配unique_id
+        target_unique_id = sample.get('unique_id', sample_id)
         for i in range(self.sample_combo.listWidget.count()):
             item = self.sample_combo.listWidget.item(i)
-            if item.data(Qt.UserRole) == sample_id:
+            if item.data(Qt.UserRole) == target_unique_id:
                 # 更新下拉框的当前值
                 self.sample_combo.currentText = item.text()
-                self.sample_combo.currentData = sample_id
+                self.sample_combo.currentData = target_unique_id
                 self.sample_combo.input.setText(item.text())
                 # 更新按钮状态
                 self.check_button_state()
@@ -717,16 +721,11 @@ class PONAAnalysisView(QWidget):
         library_index = self.library_combo.currentData
         print(f"Selected sample ID: {sample_id}, library index: {library_index}")
 
-        # Get selected sample
-        all_samples = self.sample_data.get_samples(reload=False)
-        selected_sample = None
-        for sample in all_samples:
-            if sample['id'] == sample_id:
-                selected_sample = sample
-                break
+        # Get selected sample using the new get_sample method that supports both unique_id and display_id
+        selected_sample = self.sample_data.get_sample(sample_id)
 
         if not selected_sample:
-            print("Could not find selected sample!")
+            print(f"Could not find selected sample with ID: {sample_id}")
             return
 
         # Load integration results from the Excel file
@@ -4092,10 +4091,27 @@ class PONAResultDialog(QDialog):
         """Generate a comprehensive report of PONA analysis results - 直接生成所有三种报告"""
         try:
             from datetime import datetime
+            from PyQt5.QtWidgets import QFileDialog
+            import shutil
+            
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             
-            # 直接生成所有三种报告，不需要用户选择
-            self._generate_all_reports(timestamp)
+            # 让用户选择报告保存路径
+            user_selected_path = QFileDialog.getExistingDirectory(
+                self, 
+                "选择报告保存目录", 
+                "",  # 起始路径为空，使用系统默认
+                QFileDialog.ShowDirsOnly
+            )
+            
+            # 只有用户选择了路径才生成报告
+            if user_selected_path:
+                print(f"用户选择了额外保存路径: {user_selected_path}")
+                # 生成报告到默认路径，同时复制到用户选择的路径
+                self._generate_all_reports(timestamp, user_selected_path)
+            else:
+                print("用户取消了报告生成")
+                return  # 用户取消，不生成报告
             
         except Exception as e:
             error_msg = f"生成报告时发生错误: {str(e)}"
@@ -4104,7 +4120,7 @@ class PONAResultDialog(QDialog):
             traceback.print_exc()
             QMessageBox.critical(self, "报告生成错误", error_msg)
 
-    def _generate_all_reports(self, timestamp):
+    def _generate_all_reports(self, timestamp, user_selected_path=None):
         """生成所有三种报告"""
         try:
             # 导入多报告生成管理器
@@ -4158,6 +4174,14 @@ class PONAResultDialog(QDialog):
             if sample_id is not None:
                 multi_generator.set_current_sample_id(sample_id)
             
+            # 设置默认报告保存路径（保持现有的存储逻辑）
+            # 使用默认的用户数据路径的reports文件夹
+            from utils.constants import USER_DATA_DIR
+            from utils.file_utils import ensure_dir
+            reports_dir = os.path.join(USER_DATA_DIR, "reports")
+            ensure_dir(reports_dir)
+            base_output_path = os.path.join(reports_dir, f"PONA分析报告_{timestamp}")
+            
             # 连接信号
             def show_progress(percentage, message):
                 if hasattr(self, 'loading_label'):
@@ -4165,12 +4189,31 @@ class PONAResultDialog(QDialog):
             
             def show_completed(report_paths):
                 if isinstance(report_paths, list) and len(report_paths) > 0:
+                    # 如果用户选择了额外的保存路径，复制报告到用户选择的路径
+                    user_copy_paths = []
+                    if user_selected_path:
+                        try:
+                            import shutil
+                            for original_path in report_paths:
+                                filename = os.path.basename(original_path)
+                                user_copy_path = os.path.join(user_selected_path, filename)
+                                shutil.copy2(original_path, user_copy_path)
+                                user_copy_paths.append(user_copy_path)
+                            print(f"✅ 成功将 {len(user_copy_paths)} 份报告复制到用户选择的路径: {user_selected_path}")
+                        except Exception as copy_error:
+                            print(f"❌ 复制报告到用户路径时出错: {copy_error}")
+                            QMessageBox.warning(self, "复制报告", f"将报告复制到选择路径时出错：\n{str(copy_error)}")
+                    
                     message = f"PONA分析报告已成功生成！\n\n共生成 {len(report_paths)} 份报告：\n\n"
                     for i, path in enumerate(report_paths, 1):
                         filename = os.path.basename(path)
                         message += f"{i}. {filename}\n"
                     
-                    message += f"\n保存目录：\n{os.path.dirname(report_paths[0])}"
+                    message += f"\n默认保存目录：\n{os.path.dirname(report_paths[0])}"
+                    
+                    # 如果有用户选择的路径，添加到消息中
+                    if user_selected_path and user_copy_paths:
+                        message += f"\n\n用户选择保存目录：\n{user_selected_path}"
                     
                     # 收集报告信息并发射信号到报告管理页面
                     try:
@@ -4210,7 +4253,8 @@ class PONAResultDialog(QDialog):
                             "sample_name": sample_name,
                             "library_name": library_name,
                             "reference_library_name": reference_library_name,
-                            "report_files": report_paths
+                            "report_files": report_paths,
+                            "user_copy_files": user_copy_paths if user_selected_path and user_copy_paths else []
                         }
                         
                         # 通过父视图（PONAAnalysisView）发射信号
@@ -4264,10 +4308,11 @@ class PONAResultDialog(QDialog):
             # 使用QTimer异步执行报告生成
             def generate_all_reports_async():
                 try:
-                    # 生成所有报告
+                    # 生成所有报告到默认路径
                     report_paths = multi_generator.generate_all_reports(
                         self.results_table, 
-                        library_file_path
+                        library_file_path,
+                        base_output_path
                     )
                     
                     if report_paths and len(report_paths) > 0:

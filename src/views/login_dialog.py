@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QMessageBox, QFrame)
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont, QIcon
-from ..utils.resource_manager import get_menu_icon_path
+from utils.resource_manager import get_menu_icon_path
 
 
 class LoginDialog(QDialog):

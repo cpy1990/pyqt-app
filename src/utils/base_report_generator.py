@@ -102,11 +102,13 @@ class BaseReportGenerator(QObject):
         }
 
         try:
+            logger.info(f"开始获取样品信息，当前样品ID: {self.current_sample_id}")
             if self.current_sample_id is not None:
                 from models.sample_data import SampleData
                 sample_data_mgr = SampleData()
                 sample = sample_data_mgr.get_sample(self.current_sample_id)
 
+                logger.info(f"从数据库获取的原始样品数据: {sample}")
                 if sample:
                     # 处理导入日期字段
                     import_date = str(sample.get("import_date", "")).strip()
@@ -153,7 +155,12 @@ class BaseReportGenerator(QObject):
                         "分析日期": analysis_date
                     })
                     
+                    logger.info(f"成功更新样品信息，包含 {len([k for k, v in sample_info.items() if v])} 个非空字段")
                     return sample_info
+                else:
+                    logger.warning(f"未找到样品ID {self.current_sample_id} 对应的样品数据")
+            else:
+                logger.warning("当前样品ID为None，无法获取样品信息")
         except Exception as e:
             logger.error(f"获取样品信息失败: {str(e)}")
 

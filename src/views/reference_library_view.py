@@ -3,12 +3,12 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QMessageBox, QLabel)
 from PyQt5.QtCore import Qt, pyqtSignal
 from datetime import datetime
-from ..models.reference_library import ReferenceLibrary
+from models.reference_library import ReferenceLibrary
 import os
 import shutil
 import json
 
-from ..dialogs import MessageDialog
+from dialogs import MessageDialog
 
 
 class ReferenceLibraryView(QWidget):

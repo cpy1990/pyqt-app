@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton
 from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtGui import QIcon
-from ..utils.resource_manager import get_menu_icon_path
+from utils.resource_manager import get_menu_icon_path
 
 
 class SidebarWidget(QWidget):

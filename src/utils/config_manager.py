@@ -11,7 +11,7 @@ import os
 import threading
 from typing import Any, Dict, Optional
 
-from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
+from utils.constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG
 
 
 class ConfigManager:

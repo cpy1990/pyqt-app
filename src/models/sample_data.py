@@ -7,9 +7,9 @@ import shutil
 import pandas as pd
 from PyQt5.QtCore import QObject, QDateTime
 
-from ..utils.constants import USER_DATA_DIR
-from ..utils.file_utils import ensure_dir, read_json_file, write_json_file
-from ..utils.logger import get_logger
+from utils.constants import USER_DATA_DIR
+from utils.file_utils import ensure_dir, read_json_file, write_json_file
+from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -393,16 +393,43 @@ class SampleData(QObject):
             return sample["file_path"]
         return None
         
-    def get_sample(self, display_id):
-        """根据显示序号获取样品数据
+    def get_sample(self, sample_id):
+        """根据样品ID获取样品数据
         
-        注意：显示序号是根据导入时间倒序排列后的序号
+        Args:
+            sample_id: 可以是显示序号(display_id)或唯一ID(unique_id)
+        
+        Returns:
+            dict: 样品数据，如果未找到则返回None
         """
-        # 获取按导入时间倒序排序后的样品列表
-        sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+        logger.info(f"查找样品，样品ID: {sample_id} (类型: {type(sample_id)})")
         
-        if 1 <= display_id <= len(sorted_samples):
-            sample = sorted_samples[display_id - 1].copy()
-            sample['id'] = display_id  # 添加显示序号
-            return sample
+        # 首先尝试按unique_id查找（直接搜索原始列表）
+        for sample in self.samples:
+            if sample.get('unique_id') == sample_id:
+                result_sample = sample.copy()
+                # 为了兼容性，计算并添加显示序号
+                sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+                for i, sorted_sample in enumerate(sorted_samples, 1):
+                    if sorted_sample.get('unique_id') == sample_id:
+                        result_sample['id'] = i
+                        break
+                logger.info(f"通过unique_id找到样品: {result_sample.get('name', '未知')}, unique_id: {sample_id}, display_id: {result_sample.get('id', '未知')}")
+                return result_sample
+        
+        # 如果按unique_id没找到，再尝试按display_id查找
+        try:
+            display_id = int(sample_id)
+            # 获取按导入时间倒序排序后的样品列表
+            sorted_samples = sorted(self.samples, key=lambda x: x['import_date'], reverse=True)
+            
+            if 1 <= display_id <= len(sorted_samples):
+                sample = sorted_samples[display_id - 1].copy()
+                sample['id'] = display_id  # 添加显示序号
+                logger.info(f"通过display_id找到样品: {sample.get('name', '未知')}, unique_id: {sample.get('unique_id', '未知')}, display_id: {display_id}")
+                return sample
+        except (ValueError, TypeError):
+            pass
+        
+        logger.warning(f"未找到样品ID {sample_id} 对应的样品")
         return None 

@@ -8,9 +8,9 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont, QIcon, QShowEvent
 from datetime import datetime
-from ..models.user_model import UserManager, User
-from ..utils.resource_manager import get_menu_icon_path
-from ..utils.logger import get_logger
+from models.user_model import UserManager, User
+from utils.resource_manager import get_menu_icon_path
+from utils.logger import get_logger
 
 logger = get_logger(__name__)
 

@@ -1032,7 +1032,7 @@ class PONAReportGenerator(QObject):
                     # 处理报告签发信息表格
                     elif is_signature_table or "签发" in first_cell_text or "Signatures" in first_cell_text:
                         logger.info(f"表格 {i + 1} 识别为报告签发信息表格，填充分析日期")
-                        self._populate_signature_table(table)
+                        self._populate_signature_table(table, sample_info)
                     # 处理数据表格
                     elif is_data_table or len(table.rows) > 1 and len(table.columns) > 3:
                         logger.info(f"表格 {i + 1} 识别为数据表格，开始填充数据")
@@ -1299,18 +1299,20 @@ class PONAReportGenerator(QObject):
 
         return sample_info
 
-    def _populate_signature_table(self, table):
+    def _populate_signature_table(self, table, sample_info=None):
         """
         填充报告签发信息表格
         
         Args:
             table: Word文档中的表格对象
+            sample_info: 样品信息字典，如果为None则重新获取
         """
         try:
             logger.info("开始填充报告签发信息表格")
             
             # 获取样品信息
-            sample_info = self._get_sample_info()
+            if sample_info is None:
+                sample_info = self._get_sample_info()
             
             # 获取当前日期作为默认分析日期
             current_date = datetime.now().strftime("%Y/%m/%d")

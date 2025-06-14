@@ -3,19 +3,19 @@ from PyQt5.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QStackedWidget, Q
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont
 
-from ..components.sidebar import SidebarWidget
-from ..components.library_page import LibraryPage
-from ..components.placeholder_page import PlaceholderPage
-from .reports_management_page import ReportsManagementPage
-from .sample_import_view import SampleImportView
-from .reference_library_view import ReferenceLibraryView
-from .pona_analysis_view import PONAAnalysisView
-from .user_management_page import UserManagementPage
-from .login_dialog import LoginDialog
+from components.sidebar import SidebarWidget
+from components.library_page import LibraryPage
+from components.placeholder_page import PlaceholderPage
+from views.reports_management_page import ReportsManagementPage
+from views.sample_import_view import SampleImportView
+from views.reference_library_view import ReferenceLibraryView
+from views.pona_analysis_view import PONAAnalysisView
+from views.user_management_page import UserManagementPage
+from views.login_dialog import LoginDialog
 
-from ..controllers.app_controller import AppController
-from ..models.user_model import UserManager
-from ..utils.logger import get_logger
+from controllers.app_controller import AppController
+from utils.logger import get_logger
+from models.user_model import UserManager
 
 logger = get_logger(__name__)
 

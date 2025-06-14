@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
     QLabel, QVBoxLayout, QHBoxLayout, QFrame, QPushButton
 )
 
-from .constants import (
+from utils.constants import (
     APP_NAME, 
     ICONS_DIR, 
     LOGS_DIR, 
