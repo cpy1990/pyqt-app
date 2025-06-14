@@ -11,6 +11,7 @@
 
 import os
 import sys
+from pathlib import Path
 from .logger import get_logger
 
 logger = get_logger(__name__)
@@ -18,7 +19,7 @@ logger = get_logger(__name__)
 
 def get_resource_path(relative_path):
     """
-    获取资源文件的绝对路径，适用于开发环境和打包环境
+    获取资源文件的绝对路径
     
     Args:
         relative_path (str): 相对于resources目录的路径
@@ -27,19 +28,30 @@ def get_resource_path(relative_path):
         str: 资源文件的绝对路径
     """
     try:
-        # PyInstaller 打包后的临时目录
+        # PyInstaller创建临时文件夹，并将路径存储在_MEIPASS中
         base_path = sys._MEIPASS
-        resource_path = os.path.join(base_path, 'resources', relative_path)
-        logger.debug(f"PyInstaller环境: 资源路径 {relative_path} -> {resource_path}")
-        return resource_path
     except AttributeError:
-        # 开发环境
-        # 获取当前文件的目录，然后向上找到项目根目录
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        project_root = os.path.dirname(os.path.dirname(current_dir))
-        resource_path = os.path.join(project_root, 'resources', relative_path)
-        logger.debug(f"开发环境: 资源路径 {relative_path} -> {resource_path}")
-        return resource_path
+        # 开发环境中，从项目根目录获取资源
+        base_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    
+    # 构建完整的资源路径
+    resource_path = os.path.join(base_path, 'resources', relative_path)
+    
+    # 确保路径存在
+    if not os.path.exists(resource_path):
+        # 如果资源不存在，尝试其他可能的路径
+        alternative_paths = [
+            os.path.join(os.path.dirname(sys.executable), 'resources', relative_path),
+            os.path.join(os.getcwd(), 'resources', relative_path),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'resources', relative_path)
+        ]
+        
+        for alt_path in alternative_paths:
+            if os.path.exists(alt_path):
+                resource_path = alt_path
+                break
+    
+    return resource_path
 
 
 def verify_resource_exists(relative_path):
@@ -87,18 +99,15 @@ def get_report_template_path(template_name):
 
 def get_icon_path(icon_name):
     """
-    获取图标文件的绝对路径
+    获取图标文件的路径
     
     Args:
-        icon_name (str): 图标文件名
+        icon_name (str): 图标文件名（包含扩展名）
         
     Returns:
-        str: 图标文件的绝对路径，如果不存在返回None
+        str: 图标文件的绝对路径
     """
-    relative_path = os.path.join("icons", icon_name)
-    exists, absolute_path = verify_resource_exists(relative_path)
-    
-    return absolute_path if exists else None
+    return get_resource_path(f'icons/{icon_name}')
 
 
 def list_available_templates():
@@ -142,4 +151,57 @@ def is_pyinstaller_environment():
     Returns:
         bool: 是否在PyInstaller环境中
     """
-    return hasattr(sys, '_MEIPASS') 
+    return hasattr(sys, '_MEIPASS')
+
+
+def resource_exists(relative_path):
+    """
+    检查资源文件是否存在
+    
+    Args:
+        relative_path (str): 相对于resources目录的路径
+        
+    Returns:
+        bool: 资源文件是否存在
+    """
+    return os.path.exists(get_resource_path(relative_path))
+
+
+def list_available_icons():
+    """
+    列出所有可用的图标文件
+    
+    Returns:
+        list: 可用图标文件名列表
+    """
+    icons_dir = get_resource_path('icons')
+    if os.path.exists(icons_dir):
+        return [f for f in os.listdir(icons_dir) if f.endswith(('.svg', '.png', '.ico', '.icns'))]
+    return []
+
+
+# 预定义的图标映射
+MENU_ICONS = {
+    '导入标准库': '标准库导入.svg',
+    '导入参考峰校正库': '参考峰标准库导入.svg', 
+    '导入样品数据': '样品数据导入.svg',
+    '开始PONA分析': '开始PONA分析.svg',
+    '报告管理': '报告管理.svg'
+}
+
+
+def get_menu_icon_path(menu_name):
+    """
+    根据菜单名称获取对应的图标路径
+    
+    Args:
+        menu_name (str): 菜单名称
+        
+    Returns:
+        str: 图标文件的绝对路径，如果不存在则返回None
+    """
+    if menu_name in MENU_ICONS:
+        icon_path = get_icon_path(MENU_ICONS[menu_name])
+        if os.path.exists(icon_path):
+            return icon_path
+    return None 

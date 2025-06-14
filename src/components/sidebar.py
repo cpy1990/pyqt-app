@@ -1,5 +1,7 @@
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton
 from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtGui import QIcon
+from utils.resource_manager import get_menu_icon_path
 
 
 class SidebarWidget(QWidget):
@@ -19,14 +21,20 @@ class SidebarWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         
-        # Create navigation buttons
-        self.buttons = [
-            self.create_nav_button("导入标准库", 0),
-            self.create_nav_button("导入参考峰校正库", 1),
-            self.create_nav_button("导入样品数据", 2),
-            self.create_nav_button("开始PONA分析", 3),
-            self.create_nav_button("报告管理", 4),
+        # Define menu items
+        menu_items = [
+            ("导入标准库", 0),
+            ("导入参考峰校正库", 1),
+            ("导入样品数据", 2),
+            ("开始PONA分析", 3),
+            ("报告管理", 4),
         ]
+        
+        # Create navigation buttons
+        self.buttons = []
+        for text, index in menu_items:
+            button = self.create_nav_button(text, index)
+            self.buttons.append(button)
 
         # Add buttons to layout
         for button in self.buttons:
@@ -49,16 +57,24 @@ class SidebarWidget(QWidget):
         self.set_selected(0)
     
     def create_nav_button(self, text, index):
-        """Create a navigation button."""
-        button = QPushButton(text)
+        """Create a navigation button with icon."""
+        button = QPushButton(f"  {text}")  # Add some spacing before text
         button.setFixedHeight(50)
         button.clicked.connect(lambda: self.on_button_clicked(index))
+        
+        # Get icon path using resource manager
+        icon_path = get_menu_icon_path(text)
+        if icon_path:
+            icon = QIcon(icon_path)
+            button.setIcon(icon)
+            button.setIconSize(button.iconSize())  # Use default icon size
+        
         button.setStyleSheet("""
             QPushButton {
                 border: none;
                 border-left: 4px solid transparent;
                 text-align: left;
-                padding-left: 20px;
+                padding-left: 15px;
                 background: transparent;
                 color: #666;
                 font-size: 14px;
