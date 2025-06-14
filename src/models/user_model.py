@@ -120,7 +120,7 @@ class User:
     """用户类"""
     
     # 固定的初始化时间
-    INITIALIZATION_TIME = "2025-02-15T00:00:00.0"
+    INITIALIZATION_TIME = "2025-06-15T00:00:00"
     
     def __init__(self, username: str, password: str, role: str = "operator", 
                  created_at: str = None, valid_months: int = 4, is_active: bool = True):
