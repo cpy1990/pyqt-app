@@ -5,12 +5,15 @@ This module provides the entry point for the application when run directly from 
 It initializes the main UI components and starts the application.
 """
 import sys
+import os
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QIcon
 
 from views.main_window import MainWindow
 from utils.constants import APP_NAME, APP_VERSION
 from utils.logger import get_logger
+from utils.resource_manager import get_icon_path
 
 
 logger = get_logger(__name__)
@@ -126,6 +129,14 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
+    
+    # 设置应用程序图标
+    try:
+        icon_path = get_icon_path('PONA-Logo.ico')
+        app.setWindowIcon(QIcon(icon_path))
+        logger.info(f"应用程序图标设置成功: {icon_path}")
+    except Exception as e:
+        logger.warning(f"设置应用程序图标失败: {e}")
     
     # Set up application style
     app.setStyleSheet(setup_application_style())

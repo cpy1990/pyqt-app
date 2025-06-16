@@ -30,15 +30,19 @@ def get_resource_path(relative_path):
     try:
         # PyInstaller创建临时文件夹，并将路径存储在_MEIPASS中
         base_path = sys._MEIPASS
+        logger.debug(f"使用PyInstaller临时路径: {base_path}")
     except AttributeError:
         # 开发环境中，从项目根目录获取资源
         base_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        logger.debug(f"使用开发环境路径: {base_path}")
     
     # 构建完整的资源路径
     resource_path = os.path.join(base_path, 'resources', relative_path)
+    logger.debug(f"构建的资源路径: {resource_path}")
     
     # 确保路径存在
     if not os.path.exists(resource_path):
+        logger.warning(f"资源路径不存在: {resource_path}")
         # 如果资源不存在，尝试其他可能的路径
         alternative_paths = [
             os.path.join(os.path.dirname(sys.executable), 'resources', relative_path),
@@ -47,9 +51,15 @@ def get_resource_path(relative_path):
         ]
         
         for alt_path in alternative_paths:
+            logger.debug(f"尝试备用路径: {alt_path}")
             if os.path.exists(alt_path):
                 resource_path = alt_path
+                logger.info(f"找到有效的备用路径: {resource_path}")
                 break
+        else:
+            logger.error(f"所有路径都不存在，最终使用: {resource_path}")
+    else:
+        logger.debug(f"资源路径存在: {resource_path}")
     
     return resource_path
 
