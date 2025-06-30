@@ -826,6 +826,9 @@ class PONAResultDialog(QDialog):
         
         # 加载进度指示器
         self.progress_bar = None
+        
+        # 重新匹配操作标志
+        self.is_rematch_operation = False
 
         # Initialize UI
         self.init_ui()
@@ -1319,23 +1322,27 @@ class PONAResultDialog(QDialog):
             
             # Try CSV format with different encodings and delimiters
             if not data_loaded:
-                encodings = ['utf-8', 'gbk', 'gb2312', 'latin1']
-                for encoding in encodings:
-                    if data_loaded:
-                        break
-                    for delimiter in [',', '\t', ';']:
-                        try:
-                            df_csv = pd.read_csv(excel_path, delimiter=delimiter, encoding=encoding)
-                            if len(df_csv) > 0 and len(df_csv.columns) >= 2:
-                                print(f"Successfully read as CSV with delimiter '{delimiter}' and encoding '{encoding}': {len(df_csv)} rows")
-                                # Check if first column looks like retention times
-                                if df_csv.iloc[:, 0].dtype in [float, int] and df_csv.iloc[:, 0].max() < 100 and df_csv.iloc[:, 0].min() > 0:
-                                    df_csv.columns = ["保留时间 (min)", "峰面积 (signal*min)"] + [f"Column_{i+3}" for i in range(len(df_csv.columns)-2)]
-                                    self.df = df_csv
-                                    data_loaded = True
-                                    break
-                        except Exception as e:
-                            print(f"Failed to read with delimiter '{delimiter}' and encoding '{encoding}': {str(e)}")
+                try:
+                    # Try multiple encodings
+                    encodings = ['utf-8', 'gbk', 'gb2312', 'latin1']
+                    for encoding in encodings:
+                        if data_loaded:
+                            break
+                        for delimiter in [',', '\t', ';']:
+                            try:
+                                df_csv = pd.read_csv(excel_path, delimiter=delimiter, encoding=encoding)
+                                if len(df_csv) > 0 and len(df_csv.columns) >= 2:
+                                    print(f"Successfully read as CSV with delimiter '{delimiter}' and encoding '{encoding}': {len(df_csv)} rows")
+                                    # Check if first column looks like retention times
+                                    if df_csv.iloc[:, 0].dtype in [float, int] and df_csv.iloc[:, 0].max() < 100 and df_csv.iloc[:, 0].min() > 0:
+                                        df_csv.columns = ["保留时间 (min)", "峰面积 (signal*min)"] + [f"Column_{i+3}" for i in range(len(df_csv.columns)-2)]
+                                        self.df = df_csv
+                                        data_loaded = True
+                                        break
+                            except Exception as e:
+                                print(f"Failed to read with delimiter '{delimiter}' and encoding '{encoding}': {str(e)}")
+                except Exception as csv_error:
+                    print(f"Error in CSV format handler: {str(csv_error)}")
             
             # Try plain text parsing as last resort
             if not data_loaded:
@@ -2613,28 +2620,124 @@ class PONAResultDialog(QDialog):
         
         # Start timer to delay calculation to ensure UI updates
         QTimer.singleShot(500, self.perform_mark_completed)
-        
+    
     def perform_mark_completed(self):
-        """Perform the actual mark as completed calculations after showing loading overlay"""
-        # Find all rows with reference peaks selected
-        peak_rows = []
-        carbon_values = []
-        df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
-        carbon_col = df_columns_count + 2        # +2因为序号列
-        ref_peak_col = df_columns_count + 1      # +1因为序号列
+        """Perform the actual mark as completed calculations with progress updates"""
+        # 初始化进度状态
+        self.progress_step = 0
+        self.total_rows = self.results_table.rowCount()
+        
+        # 开始第一步：准备数据
+        self.loading_label.setText("正在准备数据... 0%")
+        QTimer.singleShot(100, self.perform_mark_completed_step1)
+    
+    def perform_mark_completed_step1(self):
+        """步骤1：准备数据和查找参考峰"""
+        try:
+            print("步骤1: 准备数据和查找参考峰")
+            self.loading_label.setText("正在查找参考峰... 5%")
+            
+            # Find all rows with reference peaks selected
+            self.peak_rows = []
+            self.carbon_values = []
+            df_columns_count = self.results_table.columnCount() - 6
+            self.carbon_col = df_columns_count + 2
+            self.ref_peak_col = df_columns_count + 1
 
-        # First, ensure all dropdowns are created for all rows
-        # This is necessary because we use lazy loading for dropdowns
-        for row in range(self.results_table.rowCount()):
-            cell_key = f"{row}:{ref_peak_col}"
+            # Collect all rows that have reference peaks and their carbon numbers
+            for row in range(self.results_table.rowCount()):
+                carbon_cell = self.results_table.item(row, self.carbon_col)
+                if carbon_cell and carbon_cell.text() not in ["", "None"]:
+                    self.peak_rows.append(row)
+                    self.carbon_values.append(carbon_cell.text())
+
+            # If no reference peaks, can't calculate
+            if not self.peak_rows:
+                self.spinner_movie.stop()
+                self.loading_overlay.setVisible(False)
+                QMessageBox.warning(self, "警告", "未找到参考峰，无法计算碳数")
+                return
+
+            print(f"找到 {len(self.peak_rows)} 个参考峰")
+            
+            # 继续下一步
+            QTimer.singleShot(200, self.perform_mark_completed_step2)
+            
+        except Exception as e:
+            print(f"步骤1错误: {e}")
+            self.finish_calculation_with_error(str(e))
+    
+    def perform_mark_completed_step2(self):
+        """步骤2：创建和处理下拉菜单"""
+        try:
+            print("步骤2: 处理下拉菜单")
+            self.loading_label.setText("正在处理界面元素... 15%")
+            
+            # First, ensure all dropdowns are created for all rows
+            self.dropdown_creation_row = 0
+            self.process_dropdown_creation()
+            
+        except Exception as e:
+            print(f"步骤2错误: {e}")
+            self.finish_calculation_with_error(str(e))
+    
+    def process_dropdown_creation(self):
+        """分批创建下拉菜单以显示进度"""
+        batch_size = 15  # 每批处理15行
+        end_row = min(self.dropdown_creation_row + batch_size, self.total_rows)
+        
+        # 更新进度显示 - 参考重新调整按钮的方式
+        base_progress = 15
+        step_progress = int((self.dropdown_creation_row / max(self.total_rows, 1)) * 20)  # 界面处理占20%
+        progress_percent = base_progress + step_progress
+        self.loading_label.setText(f"正在处理界面元素... {progress_percent}%")
+        
+        # 处理当前批次
+        for row in range(self.dropdown_creation_row, end_row):
+            cell_key = f"{row}:{self.ref_peak_col}"
             if cell_key not in self.cell_widgets_created:
-                self.create_dropdown_for_cell(row, ref_peak_col)
-
-        # Store dropdown selections and replace with static text
-        self.stored_dropdown_selections = {}
-        for row in range(self.results_table.rowCount()):
+                self.create_dropdown_for_cell(row, self.ref_peak_col)
+        
+        self.dropdown_creation_row = end_row
+        
+        # 检查是否完成
+        if self.dropdown_creation_row >= self.total_rows:
+            # 继续下一步
+            QTimer.singleShot(100, self.perform_mark_completed_step3)
+        else:
+            # 继续处理下一批
+            QTimer.singleShot(30, self.process_dropdown_creation)
+    
+    def perform_mark_completed_step3(self):
+        """步骤3：存储下拉菜单选择并替换为静态文本"""
+        try:
+            print("步骤3: 存储下拉菜单选择")
+            self.loading_label.setText("正在保存选择项... 35%")
+            
+            # Store dropdown selections and replace with static text
+            self.stored_dropdown_selections = {}
+            self.dropdown_processing_row = 0
+            self.process_dropdown_storage()
+            
+        except Exception as e:
+            print(f"步骤3错误: {e}")
+            self.finish_calculation_with_error(str(e))
+    
+    def process_dropdown_storage(self):
+        """分批处理下拉菜单存储以显示进度"""
+        batch_size = 20  # 每批处理20行
+        end_row = min(self.dropdown_processing_row + batch_size, self.total_rows)
+        
+        # 更新进度显示 - 参考重新调整按钮的方式
+        base_progress = 35
+        step_progress = int((self.dropdown_processing_row / max(self.total_rows, 1)) * 15)  # 保存选择项占15%
+        progress_percent = base_progress + step_progress
+        self.loading_label.setText(f"正在保存选择项... {progress_percent}%")
+        
+        # 处理当前批次
+        for row in range(self.dropdown_processing_row, end_row):
             # Get the cell widget (container with dropdown)
-            cell_widget = self.results_table.cellWidget(row, ref_peak_col)
+            cell_widget = self.results_table.cellWidget(row, self.ref_peak_col)
             if cell_widget:
                 # Find the dropdown inside the container
                 dropdown = None
@@ -2651,18 +2754,16 @@ class PONAResultDialog(QDialog):
                     }
                     
                     # Replace dropdown with static text
-                    # Check if the text is the default "请选择..." and replace with empty string if so
                     display_text = "" if dropdown.currentText == "请选择..." else dropdown.currentText
                     text_item = QTableWidgetItem(display_text)
                     text_item.setTextAlignment(Qt.AlignCenter)
-                    # Make the cell non-editable
                     text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
-                    self.results_table.removeCellWidget(row, ref_peak_col)
-                    self.results_table.setItem(row, ref_peak_col, text_item)
+                    self.results_table.removeCellWidget(row, self.ref_peak_col)
+                    self.results_table.setItem(row, self.ref_peak_col, text_item)
             else:
                 # If there's no cell widget but we already have a QTableWidgetItem,
                 # make sure it's non-editable
-                item = self.results_table.item(row, ref_peak_col)
+                item = self.results_table.item(row, self.ref_peak_col)
                 if item:
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 else:
@@ -2670,98 +2771,209 @@ class PONAResultDialog(QDialog):
                     text_item = QTableWidgetItem("")
                     text_item.setTextAlignment(Qt.AlignCenter)
                     text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
-                    self.results_table.setItem(row, ref_peak_col, text_item)
+                    self.results_table.setItem(row, self.ref_peak_col, text_item)
                     
                 # Store empty selection for this row
                 self.stored_dropdown_selections[row] = {
                     'text': "请选择...",
                     'data': None
                 }
+        
+        self.dropdown_processing_row = end_row
+        
+        # 检查是否完成
+        if self.dropdown_processing_row >= self.total_rows:
+            # 继续下一步
+            QTimer.singleShot(100, self.perform_mark_completed_step4)
+        else:
+            # 继续处理下一批
+            QTimer.singleShot(20, self.process_dropdown_storage)
+    
+    def perform_mark_completed_step4(self):
+        """步骤4：计算碳数"""
+        try:
+            print("步骤4: 计算碳数")
+            self.loading_label.setText("正在计算碳数... 50%")
+            
+            # Apply carbon number calculation logic
+            self.calculation_step = 0  # 0: 顶部到第一个峰, 1: 峰之间, 2: 最后一个峰到底部
+            self.calculation_row = 0
+            self.process_carbon_calculation()
+            
+        except Exception as e:
+            print(f"步骤4错误: {e}")
+            self.finish_calculation_with_error(str(e))
+    
+    def process_carbon_calculation(self):
+        """分步骤处理碳数计算"""
+        if self.calculation_step == 0:
+            # 1. From top to first reference peak: use first peak's carbon number
+            if len(self.peak_rows) > 0:
+                first_carbon = self.carbon_values[0]
+                end_row = self.peak_rows[0]
+                
+                # 分批处理
+                batch_size = 20
+                current_end = min(self.calculation_row + batch_size, end_row)
+                
+                base_progress = 50
+                step_progress = int((self.calculation_row / max(end_row, 1)) * 15)  # 第一阶段占15%
+                progress_percent = base_progress + step_progress
+                self.loading_label.setText(f"正在计算碳数... {progress_percent}%")
+                
+                for row in range(self.calculation_row, current_end):
+                    carbon_cell = self.results_table.item(row, self.carbon_col)
+                    if carbon_cell:
+                        carbon_cell.setText(first_carbon)
+                
+                self.calculation_row = current_end
+                
+                if self.calculation_row >= end_row:
+                    # 进入下一个计算步骤
+                    self.calculation_step = 1
+                    self.calculation_row = 0
+                    self.peak_index = 0
+                
+                QTimer.singleShot(30, self.process_carbon_calculation)
+            else:
+                self.finish_calculation()
+                
+        elif self.calculation_step == 1:
+            # 2. Between reference peaks: use the preceding reference peak's carbon number
+            if self.peak_index < len(self.peak_rows) - 1:
+                current_carbon = self.carbon_values[self.peak_index]
+                start_row = self.peak_rows[self.peak_index] + 1
+                end_row = self.peak_rows[self.peak_index + 1]
+                
+                if start_row < end_row:
+                    # 分批处理
+                    batch_size = 20
+                    actual_start = start_row + self.calculation_row
+                    current_end = min(actual_start + batch_size, end_row)
+                    
+                    total_in_section = end_row - start_row
+                    base_progress = 65
+                    step_progress = int((self.calculation_row / max(total_in_section, 1)) * 20)  # 第二阶段占20%
+                    progress_percent = base_progress + step_progress
+                    self.loading_label.setText(f"正在计算碳数... {progress_percent}%")
+                    
+                    for row in range(actual_start, current_end):
+                        carbon_cell = self.results_table.item(row, self.carbon_col)
+                        if carbon_cell:
+                            carbon_cell.setText(current_carbon)
+                    
+                    self.calculation_row += (current_end - actual_start)
+                    
+                    if current_end >= end_row:
+                        # 进入下一对峰
+                        self.peak_index += 1
+                        self.calculation_row = 0
+                else:
+                    # 这对峰之间没有行，直接进入下一对
+                    self.peak_index += 1
+                    self.calculation_row = 0
+                
+                if self.peak_index >= len(self.peak_rows) - 1:
+                    # 所有峰对都处理完了，进入最后阶段
+                    self.calculation_step = 2
+                    self.calculation_row = 0
+                
+                QTimer.singleShot(30, self.process_carbon_calculation)
+            else:
+                # 进入最后阶段
+                self.calculation_step = 2
+                self.calculation_row = 0
+                QTimer.singleShot(30, self.process_carbon_calculation)
+                
+        elif self.calculation_step == 2:
+            # 3. From last reference peak to bottom
+            if len(self.peak_rows) >= 2:
+                last_carbon = self.carbon_values[-2]  # Use second-to-last peak's carbon number
+            else:
+                last_carbon = self.carbon_values[0]  # If only one peak, use its carbon number
+            
+            start_row = self.peak_rows[-1] + 1
+            
+            if start_row < self.total_rows:
+                # 分批处理
+                batch_size = 20
+                actual_start = start_row + self.calculation_row
+                current_end = min(actual_start + batch_size, self.total_rows)
+                
+                total_in_section = self.total_rows - start_row
+                base_progress = 85
+                step_progress = int((self.calculation_row / max(total_in_section, 1)) * 10)  # 第三阶段占10%
+                progress_percent = base_progress + step_progress
+                self.loading_label.setText(f"正在计算碳数... {progress_percent}%")
+                
+                for row in range(actual_start, current_end):
+                    carbon_cell = self.results_table.item(row, self.carbon_col)
+                    if carbon_cell:
+                        carbon_cell.setText(last_carbon)
+                
+                self.calculation_row += (current_end - actual_start)
+                
+                if current_end >= self.total_rows:
+                    # 计算完成
+                    self.finish_calculation()
+                else:
+                    QTimer.singleShot(30, self.process_carbon_calculation)
+            else:
+                # 最后一个峰后面没有行了
+                self.finish_calculation()
+    
+    def finish_calculation(self):
+        """完成计算并清理"""
+        try:
+            print("完成碳数计算")
+            self.loading_label.setText("正在完成... 95%")
+            
+            # Final check to ensure all cells in reference peak column are non-editable
+            for row in range(self.results_table.rowCount()):
+                item = self.results_table.item(row, self.ref_peak_col)
+                if item:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                
+                # Also make sure no dropdowns remain
+                if self.results_table.cellWidget(row, self.ref_peak_col):
+                    cell_widget = self.results_table.cellWidget(row, self.ref_peak_col)
+                    display_text = ""
+                    for child in cell_widget.children():
+                        if isinstance(child, TableCellDropdown):
+                            display_text = "" if child.currentText == "请选择..." else child.currentText
+                            break
+                    
+                    text_item = QTableWidgetItem(display_text)
+                    text_item.setTextAlignment(Qt.AlignCenter)
+                    text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
+                    self.results_table.removeCellWidget(row, self.ref_peak_col)
+                    self.results_table.setItem(row, self.ref_peak_col, text_item)
 
-        # Collect all rows that have reference peaks and their carbon numbers
-        for row in range(self.results_table.rowCount()):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell and carbon_cell.text() not in ["", "None"]:
-                peak_rows.append(row)
-                carbon_values.append(carbon_cell.text())
-
-        # If no reference peaks, can't calculate
-        if not peak_rows:
             # Hide loading overlay
             self.spinner_movie.stop()
             self.loading_overlay.setVisible(False)
-            return
 
-        # Apply carbon number calculation logic
+            # Show completion message
+            selected_reference_count = len(self.selected_reference_peaks) if hasattr(self, 'selected_reference_peaks') else len(self.peak_rows)
+            QMessageBox.information(self, "计算完成", f"参考峰已自动标记{selected_reference_count}个，碳数计算完成，请核对参考峰以及碳数")
 
-        # 1. From top to first reference peak: use first peak's carbon number
-        first_carbon = carbon_values[0]
-        for row in range(0, peak_rows[0]):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell:
-                carbon_cell.setText(first_carbon)
-                # DO NOT update retention index here
-
-        # 2. Between reference peaks: use the preceding reference peak's carbon number
-        for i in range(len(peak_rows) - 1):
-            current_carbon = carbon_values[i]
-            start_row = peak_rows[i] + 1  # Skip the peak row itself
-            end_row = peak_rows[i + 1]
-
-            for row in range(start_row, end_row):
-                carbon_cell = self.results_table.item(row, carbon_col)
-                if carbon_cell:
-                    carbon_cell.setText(current_carbon)
-                    # DO NOT update retention index here
-
-        # 3. From last reference peak to bottom: use the second-to-last peak's carbon number
-        if len(peak_rows) >= 2:
-            # Use second-to-last peak's carbon number
-            last_carbon = carbon_values[-2]
-        else:
-            # If only one peak, use its carbon number
-            last_carbon = carbon_values[0]
-
-        # Apply to all rows after the last peak
-        for row in range(peak_rows[-1] + 1, self.results_table.rowCount()):
-            carbon_cell = self.results_table.item(row, carbon_col)
-            if carbon_cell:
-                carbon_cell.setText(last_carbon)
-                # DO NOT update retention index here
-
-        # Final check to ensure all cells in reference peak column are non-editable
-        for row in range(self.results_table.rowCount()):
-            item = self.results_table.item(row, ref_peak_col)
-            if item:
-                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            # Update button UI to show both verification and readjustment buttons
+            self.setup_dual_buttons()
             
-            # Also make sure no dropdowns remain
-            if self.results_table.cellWidget(row, ref_peak_col):
-                # Get text from the dropdown if possible
-                cell_widget = self.results_table.cellWidget(row, ref_peak_col)
-                display_text = ""
-                for child in cell_widget.children():
-                    if isinstance(child, TableCellDropdown):
-                        display_text = "" if child.currentText == "请选择..." else child.currentText
-                        break
-                
-                # Replace with static text
-                text_item = QTableWidgetItem(display_text)
-                text_item.setTextAlignment(Qt.AlignCenter)
-                text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)
-                self.results_table.removeCellWidget(row, ref_peak_col)
-                self.results_table.setItem(row, ref_peak_col, text_item)
-
+        except Exception as e:
+            print(f"完成计算时出错: {e}")
+            self.finish_calculation_with_error(str(e))
+    
+    def finish_calculation_with_error(self, error_message):
+        """出错时的清理工作"""
+        print(f"计算出错: {error_message}")
+        
         # Hide loading overlay
         self.spinner_movie.stop()
         self.loading_overlay.setVisible(False)
-
-        # Show verification message
-        selected_reference_count = len(self.selected_reference_peaks)
-        QMessageBox.information(self, "计算完成", f"参考峰已自动标记{selected_reference_count}个，请核对参考峰以及碳数")
-
-        # Update button UI to show both verification and readjustment buttons
-        self.setup_dual_buttons()
+        
+        # Show error message
+        QMessageBox.critical(self, "计算错误", f"碳数计算过程中发生错误：{error_message}")
 
     def setup_dual_buttons(self):
         """Set up dual buttons for verification completion and readjustment"""
@@ -2843,31 +3055,28 @@ class PONAResultDialog(QDialog):
         # 显示加载覆盖层
         self.loading_overlay.setGeometry(self.rect())
         self.loading_overlay.raise_()
-        self.loading_label.setText("正在计算保留指数和匹配化合物...")
+        self.loading_label.setText("正在准备计算... 0%")
         self.loading_overlay.setVisible(True)
         
         # 启动加载动画
         self.spinner_movie.start()
         
         # 延迟执行计算，让用户看到加载效果
-        QTimer.singleShot(1500, self.auto_calculate_and_match)
+        QTimer.singleShot(500, self.auto_calculate_and_match)
     
     def auto_calculate_and_match(self):
         """自动执行保留指数计算和化合物匹配"""
         try:
             print("🔄 执行保留指数计算和化合物匹配...")
             
-            # 调用共享计算方法
-            library_data, reference_data = self.calculate_retention_indices()
+            # 初始化批处理变量
+            self.retention_calculation_row = 0
+            self.retention_total_rows = self.results_table.rowCount()
+            self.is_rematch_operation = False  # 标记这不是重新匹配操作
             
-            # 隐藏加载指示器
-            self.spinner_movie.stop()
-            self.loading_overlay.setVisible(False)
-            
-            # 创建最终的操作按钮组合
-            self.setup_final_action_buttons()
-            
-            print("✅ PONA分析已完成 - 参考峰自动选择、碳数自动计算、保留指数计算、化合物自动匹配")
+            # 开始分步计算
+            self.loading_label.setText("正在加载库数据... 5%")
+            QTimer.singleShot(100, self.start_retention_calculation)
             
         except Exception as e:
             print(f"Error during auto calculation and matching: {e}")
@@ -3346,6 +3555,7 @@ class PONAResultDialog(QDialog):
 
     def perform_rematch(self):
         """实际执行重新匹配，显示加载指示器后"""
+        # 这个方法已被新的分步方法替代，保留以防兼容性问题
         try:
             # 调用共享计算方法
             self.calculate_retention_indices()
@@ -4081,11 +4291,17 @@ class PONAResultDialog(QDialog):
         # 显示加载覆盖层
         self.loading_overlay.setGeometry(self.rect())
         self.loading_overlay.raise_()
+        self.loading_label.setText("正在准备重新匹配... 0%")
         self.loading_overlay.setVisible(True)
         self.spinner_movie.start()
         
+        # 初始化批处理变量
+        self.retention_calculation_row = 0
+        self.retention_total_rows = self.results_table.rowCount()
+        self.is_rematch_operation = True  # 标记这是重新匹配操作
+        
         # 使用QTimer给UI时间更新后再继续处理
-        QTimer.singleShot(100, self.perform_rematch)
+        QTimer.singleShot(100, self.start_retention_calculation)
 
     def generate_report(self):
         """Generate a comprehensive report of PONA analysis results - 直接生成所有三种报告"""
@@ -5099,7 +5315,7 @@ class PONAResultDialog(QDialog):
         self.complete_btn = None
         
         # 创建最终的按钮组合
-        # 1. "上一步"按钮
+        # 1. "重新调整"按钮
         self.reajust_btn = QPushButton("重新调整")
         self.reajust_btn.setFixedSize(200, 40)
         self.reajust_btn.clicked.connect(self.restore_dropdowns)
@@ -5376,4 +5592,361 @@ class PONAResultDialog(QDialog):
             delattr(self, 'restore_total_rows')
         if hasattr(self, 'restore_batch_size'):
             delattr(self, 'restore_batch_size')
+
+    def start_retention_calculation(self):
+        """开始保留指数计算的第一步：加载库数据"""
+        try:
+            # 获取列索引（考虑序号列的偏移）
+            df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
+            self.ref_peak_col = df_columns_count + 1      # +1因为序号列
+            self.carbon_col = df_columns_count + 2        # +2因为序号列
+            self.retention_index_col = df_columns_count + 3  # +3因为序号列
+            self.match_result_col = df_columns_count + 4     # +4因为序号列
+            self.match_status_col = df_columns_count + 5     # +5因为序号列
+            
+            # 加载库数据
+            self.library_data = []
+            self.reference_data = []
+            
+            if hasattr(self, 'parent') and self.parent():
+                parent_view = self.parent()
+                if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentData is not None:
+                    library_index = parent_view.library_combo.currentData
+                    data_manager = DataManager()
+                    library = data_manager.get_library(library_index)
+                    
+                    if library and library.get('file_path') and os.path.exists(library.get('file_path')):
+                        self.load_library_data_with_progress(library)
+                    else:
+                        # 没有库数据时直接进入下一步
+                        self.loading_label.setText("正在清除旧数据... 15%")
+                        QTimer.singleShot(100, self.start_clearing_old_results)
+                else:
+                    # 没有库数据时直接进入下一步
+                    self.loading_label.setText("正在清除旧数据... 15%")
+                    QTimer.singleShot(100, self.start_clearing_old_results)
+            else:
+                # 没有库数据时直接进入下一步
+                self.loading_label.setText("正在清除旧数据... 15%")
+                QTimer.singleShot(100, self.start_clearing_old_results)
+                
+        except Exception as e:
+            print(f"Error starting retention calculation: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def load_library_data_with_progress(self, library):
+        """分步加载库数据"""
+        try:
+            self.loading_label.setText("正在读取库文件... 10%")
+            
+            # 加载Excel文件
+            library_excel_path = library.get('file_path')
+            library_name = library.get('name')
+            
+            print(f"Loading library from: {library_excel_path}, sheet: {library_name}")
+            
+            # 读取与库同名的工作表
+            import pandas as pd
+            try:
+                lib_df = pd.read_excel(library_excel_path, sheet_name=library_name)
+                
+                # 查找列名（不区分大小写）
+                rt_col = None
+                category_col = None
+                carbon_col_lib = None
+                chinese_name_col = None
+                kovats_index_col = None
+                linear_index_col = None
+                tol_index_col = None
+                
+                for col in lib_df.columns:
+                    col_str = str(col).lower()
+                    if 'rt' in col_str:
+                        rt_col = col
+                    elif '物质类别' in col_str or '二级分类' in col_str:
+                        category_col = col
+                    elif '碳' in col_str and '数' in col_str:
+                        carbon_col_lib = col
+                    elif '中文名称' in col_str:
+                        chinese_name_col = col
+                    elif 'kovats' in col_str and '35' in col_str:
+                        kovats_index_col = col
+                    elif '线性保留指数' in col_str:
+                        linear_index_col = col
+                    elif '参考保留指数' in col_str and '±' in col_str:
+                        tol_index_col = col
+                
+                # 提取正构烷烃的参考数据
+                if rt_col and category_col and carbon_col_lib:
+                    for _, row in lib_df.iterrows():
+                        category = str(row[category_col]).strip()
+                        if '正构烷烃' in category:
+                            try:
+                                carbon_num = int(row[carbon_col_lib])
+                                rt_value = float(row[rt_col])
+                                self.reference_data.append((carbon_num, rt_value))
+                            except (ValueError, TypeError):
+                                continue
+                
+                # 按保留时间排序参考数据
+                self.reference_data.sort(key=lambda x: x[1])
+                
+                # 存储完整的库数据用于匹配
+                for _, row in lib_df.iterrows():
+                    try:
+                        item = {}
+                        if chinese_name_col and pd.notna(row[chinese_name_col]):
+                            item['name'] = str(row[chinese_name_col])
+                        else:
+                            item['name'] = "Unknown"
+                            
+                        if kovats_index_col and pd.notna(row[kovats_index_col]):
+                            try:
+                                item['kovats_index'] = float(row[kovats_index_col])
+                            except (ValueError, TypeError):
+                                item['kovats_index'] = None
+                        else:
+                            item['kovats_index'] = None
+                            
+                        if linear_index_col and pd.notna(row[linear_index_col]):
+                            try:
+                                item['linear_index'] = float(row[linear_index_col])
+                            except (ValueError, TypeError):
+                                item['linear_index'] = None
+                        else:
+                            item['linear_index'] = None
+                            
+                        if tol_index_col and pd.notna(row[tol_index_col]):
+                            try:
+                                item['tolerance'] = float(row[tol_index_col])
+                            except (ValueError, TypeError):
+                                item['tolerance'] = 5.0
+                        else:
+                            item['tolerance'] = 5.0  # 未指定时的默认容差
+                            
+                        if rt_col and pd.notna(row[rt_col]):
+                            try:
+                                item['rt'] = float(row[rt_col])
+                            except (ValueError, TypeError):
+                                item['rt'] = None
+                        else:
+                            item['rt'] = None
+                        
+                        # 只添加至少有一种保留指数的项目
+                        if item['kovats_index'] is not None or item['linear_index'] is not None:
+                            self.library_data.append(item)
+                            
+                    except Exception as e:
+                        print(f"Error processing library row: {e}")
+                        continue
+                
+                print(f"Found {len(self.reference_data)} reference n-alkanes from library")
+                print(f"Loaded {len(self.library_data)} compounds with retention indices for matching")
+                
+            except Exception as e:
+                print(f"Error reading library sheet: {e}")
+                import traceback
+                traceback.print_exc()
+                
+            # 继续下一步
+            self.loading_label.setText("正在清除旧数据... 15%")
+            QTimer.singleShot(100, self.start_clearing_old_results)
+            
+        except Exception as e:
+            print(f"Error loading library file: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def start_clearing_old_results(self):
+        """开始清除旧的匹配结果"""
+        self.clear_batch_row = 0
+        self.clear_batch_size = 25  # 每批清除25行
+        
+        self.loading_label.setText("正在清除旧数据... 15%")
+        QTimer.singleShot(50, self.process_clearing_batch)
+    
+    def process_clearing_batch(self):
+        """分批清除旧的匹配结果"""
+        try:
+            batch_end = min(self.clear_batch_row + self.clear_batch_size, self.retention_total_rows)
+            
+            # 更新进度显示
+            base_progress = 15
+            step_progress = int((self.clear_batch_row / max(self.retention_total_rows, 1)) * 10)  # 清除占10%
+            progress_percent = base_progress + step_progress
+            self.loading_label.setText(f"正在清除旧数据... {progress_percent}%")
+            
+            # 处理当前批次
+            for row in range(self.clear_batch_row, batch_end):
+                # 清除当前匹配结果
+                if self.results_table.cellWidget(row, self.match_result_col):
+                    self.results_table.removeCellWidget(row, self.match_result_col)
+                    
+                # 清除当前匹配状态
+                match_status_cell = self.results_table.item(row, self.match_status_col)
+                if match_status_cell:
+                    match_status_cell.setText("")
+                    match_status_cell.setBackground(QBrush(QColor(0, 0, 0, 0)))  # 透明背景
+            
+            self.clear_batch_row = batch_end
+            
+            # 检查是否完成清除
+            if self.clear_batch_row >= self.retention_total_rows:
+                # 开始保留指数计算
+                self.retention_calculation_row = 0
+                self.loading_label.setText("正在计算保留指数... 25%")
+                QTimer.singleShot(50, self.process_retention_index_batch)
+            else:
+                # 继续清除下一批
+                QTimer.singleShot(20, self.process_clearing_batch)
+                
+        except Exception as e:
+            print(f"Error clearing old results: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def process_retention_index_batch(self):
+        """分批处理保留指数计算"""
+        try:
+            batch_size = 20  # 每批处理20行
+            batch_end = min(self.retention_calculation_row + batch_size, self.retention_total_rows)
+            
+            # 更新进度显示
+            base_progress = 25
+            step_progress = int((self.retention_calculation_row / max(self.retention_total_rows, 1)) * 35)  # 保留指数计算占35%
+            progress_percent = base_progress + step_progress
+            self.loading_label.setText(f"正在计算保留指数... {progress_percent}%")
+            
+            # 处理当前批次
+            for row in range(self.retention_calculation_row, batch_end):
+                # 获取参考峰信息
+                ref_peak_item = self.results_table.item(row, self.ref_peak_col)
+                is_reference_peak = ref_peak_item and ref_peak_item.text() and ref_peak_item.text() != "请选择..."
+                
+                # 重新计算保留指数
+                if is_reference_peak:
+                    # 对参考峰，保留指数=碳数*100
+                    carbon_cell = self.results_table.item(row, self.carbon_col)
+                    retention_index_cell = self.results_table.item(row, self.retention_index_col)
+                    
+                    if carbon_cell and carbon_cell.text() and retention_index_cell:
+                        try:
+                            carbon_number = int(carbon_cell.text())
+                            retention_index = carbon_number * 100
+                            retention_index_cell.setText(f"{retention_index:.3f}")
+                        except (ValueError, TypeError):
+                            retention_index_cell.setText("")
+                else:
+                    # 对于非参考峰，使用正常的计算方法
+                    if self.reference_data and len(self.reference_data) >= 2:
+                        self.update_retention_index_with_library(row, self.carbon_col, self.retention_index_col, self.reference_data)
+                    else:
+                        self.update_retention_index(row, self.carbon_col, self.retention_index_col)
+            
+            self.retention_calculation_row = batch_end
+            
+            # 检查是否完成保留指数计算
+            if self.retention_calculation_row >= self.retention_total_rows:
+                # 开始化合物匹配
+                self.compound_matching_row = 0
+                self.loading_label.setText("正在匹配化合物... 60%")
+                QTimer.singleShot(50, self.process_compound_matching_batch)
+            else:
+                # 继续处理下一批
+                QTimer.singleShot(30, self.process_retention_index_batch)
+                
+        except Exception as e:
+            print(f"Error calculating retention indices: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def process_compound_matching_batch(self):
+        """分批处理化合物匹配"""
+        try:
+            batch_size = 15  # 每批处理15行（匹配计算较复杂）
+            batch_end = min(self.compound_matching_row + batch_size, self.retention_total_rows)
+            
+            # 更新进度显示
+            base_progress = 60
+            step_progress = int((self.compound_matching_row / max(self.retention_total_rows, 1)) * 30)  # 化合物匹配占30%
+            progress_percent = base_progress + step_progress
+            self.loading_label.setText(f"正在匹配化合物... {progress_percent}%")
+            
+            # 处理当前批次
+            for row in range(self.compound_matching_row, batch_end):
+                # 获取参考峰信息
+                ref_peak_item = self.results_table.item(row, self.ref_peak_col)
+                is_reference_peak = ref_peak_item and ref_peak_item.text() and ref_peak_item.text() != "请选择..."
+                
+                # 对参考峰和非参考峰区别处理
+                if is_reference_peak:
+                    # 对于参考峰, 设置匹配状态为"参考峰"
+                    match_status_cell = self.results_table.item(row, self.match_status_col)
+                    if not match_status_cell:
+                        match_status_cell = QTableWidgetItem("参考峰")
+                        match_status_cell.setTextAlignment(Qt.AlignCenter)
+                        self.results_table.setItem(row, self.match_status_col, match_status_cell)
+                    else:
+                        match_status_cell.setText("参考峰")
+                    match_status_cell.setBackground(QBrush(QColor("#a7e9af")))  # 浅绿色背景
+
+                    # 设置匹配结果为参考峰的值，且不可修改
+                    text_item = QTableWidgetItem(ref_peak_item.text())
+                    text_item.setTextAlignment(Qt.AlignCenter)
+                    text_item.setFlags(text_item.flags() & ~Qt.ItemIsEditable)  # 不可编辑
+                    self.results_table.setItem(row, self.match_result_col, text_item)
+                else:
+                    # 对于非参考峰，查找匹配项
+                    if self.library_data:
+                        self.find_matches(row, self.retention_index_col, self.match_result_col, self.match_status_col, self.library_data)
+            
+            self.compound_matching_row = batch_end
+            
+            # 检查是否完成化合物匹配
+            if self.compound_matching_row >= self.retention_total_rows:
+                # 完成所有计算
+                self.loading_label.setText("正在完成... 95%")
+                QTimer.singleShot(200, self.finish_retention_calculation)
+            else:
+                # 继续处理下一批
+                QTimer.singleShot(40, self.process_compound_matching_batch)
+                
+        except Exception as e:
+            print(f"Error matching compounds: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def finish_retention_calculation(self):
+        """完成保留指数计算和化合物匹配"""
+        try:
+            # 隐藏加载指示器
+            self.spinner_movie.stop()
+            self.loading_overlay.setVisible(False)
+            
+            # 根据操作类型显示相应的消息和设置按钮
+            if hasattr(self, 'is_rematch_operation') and self.is_rematch_operation:
+                # 重新匹配完成
+                print("✅ 化合物重新匹配已完成")
+                QMessageBox.information(self, "匹配完成", "化合物重新匹配完成！")
+                # 重新匹配后不需要重新设置按钮，保持现有的按钮组合
+            else:
+                # 初次计算完成
+                print("✅ PONA分析已完成 - 参考峰自动选择、碳数自动计算、保留指数计算、化合物自动匹配")
+                QMessageBox.information(self, "计算完成", "保留指数计算和化合物匹配已完成！")
+                # 创建最终的操作按钮组合
+                self.setup_final_action_buttons()
+            
+            # 重置标志
+            self.is_rematch_operation = False
+            
+        except Exception as e:
+            print(f"Error finishing retention calculation: {e}")
+            self.finish_retention_calculation_with_error(str(e))
+    
+    def finish_retention_calculation_with_error(self, error_message):
+        """出错时的清理工作"""
+        print(f"保留指数计算出错: {error_message}")
+        
+        # 隐藏加载指示器
+        self.spinner_movie.stop()
+        self.loading_overlay.setVisible(False)
+        
+        # 显示错误消息
+        QMessageBox.critical(self, "计算错误", f"保留指数计算过程中发生错误：{error_message}")
 
