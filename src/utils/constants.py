@@ -17,16 +17,24 @@ APP_AUTHOR = "Developer"
 APP_DESCRIPTION = "A PyQt-based application"
 APP_WEBSITE = "https://example.com"
 
-# Paths
-# Base directories
-ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SRC_DIR = os.path.join(ROOT_DIR, "src")
-RESOURCES_DIR = os.path.join(ROOT_DIR, "resources")
-USER_DATA_DIR = os.path.expanduser(os.path.join("~", ".pyqt-app"))
-
 # Determine if we're running in a PyInstaller bundle
 # This helps us decide where to store resources
 IS_FROZEN = getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS')
+
+# Paths
+# Base directories - 考虑PyInstaller打包环境
+if IS_FROZEN:
+    # PyInstaller环境
+    ROOT_DIR = sys._MEIPASS
+    SRC_DIR = os.path.join(ROOT_DIR, "src")
+    RESOURCES_DIR = os.path.join(ROOT_DIR, "resources")
+else:
+    # 开发环境
+    ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    SRC_DIR = os.path.join(ROOT_DIR, "src")
+    RESOURCES_DIR = os.path.join(ROOT_DIR, "resources")
+
+USER_DATA_DIR = os.path.expanduser(os.path.join("~", ".pyqt-app"))
 
 # Application resources
 # For files that need to persist, we use USER_DATA_DIR

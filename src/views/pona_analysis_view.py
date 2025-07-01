@@ -10,6 +10,7 @@ from models.sample_data import SampleData
 from models.reference_library import ReferenceLibrary
 from utils.data_manager import DataManager
 from utils.logger import get_logger  # 添加logger导入
+from utils.resource_manager import get_resource_path
 import pandas as pd
 import os
 import math
@@ -4385,7 +4386,7 @@ class PONAResultDialog(QDialog):
             
             # 如果没有找到化合物标准库，使用默认的石脑油标准库
             if not library_file_path or not os.path.exists(library_file_path):
-                default_library_path = os.path.join("resources", "石脑油标准库V1.4.xlsx")
+                default_library_path = get_resource_path("石脑油标准库V1.4.xlsx")
                 if os.path.exists(default_library_path):
                     library_file_path = default_library_path
                 else:

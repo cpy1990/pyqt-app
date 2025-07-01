@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QMessageBox, QFrame)
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont, QIcon, QPixmap, QPainter
-from utils.resource_manager import get_menu_icon_path
+from utils.resource_manager import get_menu_icon_path, get_icon_path
 import os
 
 
@@ -104,8 +104,7 @@ class LoginDialog(QDialog):
         layout.setContentsMargins(40, 35, 40, 40)  # 增加上下边距
         
         # Logo显示 - 使用优化的高DPI Logo标签
-        logo_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 
-                                'resources', 'icons', 'login_logo.png')
+        logo_path = get_icon_path('login_logo.png')
         
         logo_label = HighDPILogoLabel(logo_path, max_width=420, max_height=90)
         
