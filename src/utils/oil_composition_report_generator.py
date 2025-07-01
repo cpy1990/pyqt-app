@@ -303,51 +303,108 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 # 添加新行
                 new_row = table.add_row()
                 
-                # 设置碳数列
-                new_row.cells[0].text = str(carbon_num)
+                # 设置碳数列，使用10号字体
+                for paragraph in new_row.cells[0].paragraphs:
+                    paragraph.clear()
+                run = new_row.cells[0].paragraphs[0].add_run(str(carbon_num))
+                run.font.size = Pt(10)
                 
                 # 获取该碳数的统计数据
                 stats = carbon_distribution_stats.get(carbon_num, {
                     'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
                 })
                 
-                # 填充数据列（保留两位小数）
+                # 填充数据列（保留两位小数），使用10号字体
                 if num_cols > 1:
-                    new_row.cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                    for paragraph in new_row.cells[1].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[1].paragraphs[0].add_run(f"{stats.get('nP', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 2:
-                    new_row.cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                    for paragraph in new_row.cells[2].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[2].paragraphs[0].add_run(f"{stats.get('iP', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 3:
-                    new_row.cells[3].text = f"{stats.get('O', 0.0):.2f}"
+                    for paragraph in new_row.cells[3].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[3].paragraphs[0].add_run(f"{stats.get('O', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 4:
-                    new_row.cells[4].text = f"{stats.get('N', 0.0):.2f}"
+                    for paragraph in new_row.cells[4].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[4].paragraphs[0].add_run(f"{stats.get('N', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 5:
-                    new_row.cells[5].text = f"{stats.get('A', 0.0):.2f}"
+                    for paragraph in new_row.cells[5].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[5].paragraphs[0].add_run(f"{stats.get('A', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 6:
-                    new_row.cells[6].text = f"{stats.get('Other', 0.0):.2f}"
+                    for paragraph in new_row.cells[6].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[6].paragraphs[0].add_run(f"{stats.get('Other', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 7:
                     total_percent = sum(stats.values())
-                    new_row.cells[7].text = f"{total_percent:.2f}"
+                    for paragraph in new_row.cells[7].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[7].paragraphs[0].add_run(f"{total_percent:.2f}")
+                    run.font.size = Pt(10)
                 
                 logger.info(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
             
-            # 添加总计行（不添加#Int行）
+            # 添加总计行（不添加#Int行），使用10号字体
             total_row = table.add_row()
-            total_row.cells[0].text = "总计"
+            for paragraph in total_row.cells[0].paragraphs:
+                paragraph.clear()
+            run = total_row.cells[0].paragraphs[0].add_run("总计")
+            run.font.size = Pt(10)
+            run.font.bold = True
+            
             if num_cols > 1:
-                total_row.cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+                for paragraph in total_row.cells[1].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[1].paragraphs[0].add_run(f"{total_stats.get('nP', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 2:
-                total_row.cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+                for paragraph in total_row.cells[2].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[2].paragraphs[0].add_run(f"{total_stats.get('iP', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 3:
-                total_row.cells[3].text = f"{total_stats.get('O', 0.0):.2f}"
+                for paragraph in total_row.cells[3].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[3].paragraphs[0].add_run(f"{total_stats.get('O', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 4:
-                total_row.cells[4].text = f"{total_stats.get('N', 0.0):.2f}"
+                for paragraph in total_row.cells[4].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[4].paragraphs[0].add_run(f"{total_stats.get('N', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 5:
-                total_row.cells[5].text = f"{total_stats.get('A', 0.0):.2f}"
+                for paragraph in total_row.cells[5].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[5].paragraphs[0].add_run(f"{total_stats.get('A', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 6:
-                total_row.cells[6].text = f"{total_stats.get('Other', 0.0):.2f}"
+                for paragraph in total_row.cells[6].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[6].paragraphs[0].add_run(f"{total_stats.get('Other', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 7:
                 total_sum = sum(total_stats.values())
-                total_row.cells[7].text = f"{total_sum:.2f}"
+                for paragraph in total_row.cells[7].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[7].paragraphs[0].add_run(f"{total_sum:.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             
             logger.info(f"✅ 添加总计行: {[cell.text for cell in total_row.cells]}")
             logger.info(f"🎉 动态添加完成，表格现在有 {len(table.rows)} 行")
@@ -403,27 +460,54 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                         carbon_num = int(first_cell)
                         logger.info(f"识别到碳数: {carbon_num}")
                         
+                        # 设置碳数列（第一列）的字体为10号
+                        for paragraph in cells[0].paragraphs:
+                            paragraph.clear()
+                        run = cells[0].paragraphs[0].add_run(str(carbon_num))
+                        run.font.size = Pt(10)
+                        
                         # 从统计数据中获取对应的数据，如果没有则使用默认值0.0
                         stats = carbon_distribution_stats.get(carbon_num, {
                             'nP': 0.0, 'iP': 0.0, 'O': 0.0, 'N': 0.0, 'A': 0.0, 'Other': 0.0
                         })
                         
-                        # 填充各列数据（所有值都填充，包括0值，保留两位小数）
+                        # 填充各列数据（所有值都填充，包括0值，保留两位小数），使用10号字体
                         if len(cells) > 1:
-                            cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                            for paragraph in cells[1].paragraphs:
+                                paragraph.clear()
+                            run = cells[1].paragraphs[0].add_run(f"{stats.get('nP', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 2:
-                            cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                            for paragraph in cells[2].paragraphs:
+                                paragraph.clear()
+                            run = cells[2].paragraphs[0].add_run(f"{stats.get('iP', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 3:
-                            cells[3].text = f"{stats.get('O', 0.0):.2f}"
+                            for paragraph in cells[3].paragraphs:
+                                paragraph.clear()
+                            run = cells[3].paragraphs[0].add_run(f"{stats.get('O', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 4:
-                            cells[4].text = f"{stats.get('N', 0.0):.2f}"
+                            for paragraph in cells[4].paragraphs:
+                                paragraph.clear()
+                            run = cells[4].paragraphs[0].add_run(f"{stats.get('N', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 5:
-                            cells[5].text = f"{stats.get('A', 0.0):.2f}"
+                            for paragraph in cells[5].paragraphs:
+                                paragraph.clear()
+                            run = cells[5].paragraphs[0].add_run(f"{stats.get('A', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 6:
-                            cells[6].text = f"{stats.get('Other', 0.0):.2f}"
+                            for paragraph in cells[6].paragraphs:
+                                paragraph.clear()
+                            run = cells[6].paragraphs[0].add_run(f"{stats.get('Other', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 7:
                             total_percent = sum(stats.values())
-                            cells[7].text = f"{total_percent:.2f}"
+                            for paragraph in cells[7].paragraphs:
+                                paragraph.clear()
+                            run = cells[7].paragraphs[0].add_run(f"{total_percent:.2f}")
+                            run.font.size = Pt(10)
                         
                         filled_rows += 1
                         logger.info(f"✅ 填充C{carbon_num}行完成")
@@ -436,22 +520,57 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                     # 只处理总计行，跳过#Int行
                     logger.info(f"处理{first_cell}行")
                     
-                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数）
+                    # 设置总计列（第一列）的字体为10号粗体
+                    for paragraph in cells[0].paragraphs:
+                        paragraph.clear()
+                    run = cells[0].paragraphs[0].add_run("总计")
+                    run.font.size = Pt(10)
+                    run.font.bold = True
+                    
+                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数），使用10号字体和粗体
                     if len(cells) > 1:
-                        cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+                        for paragraph in cells[1].paragraphs:
+                            paragraph.clear()
+                        run = cells[1].paragraphs[0].add_run(f"{total_stats.get('nP', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 2:
-                        cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+                        for paragraph in cells[2].paragraphs:
+                            paragraph.clear()
+                        run = cells[2].paragraphs[0].add_run(f"{total_stats.get('iP', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 3:
-                        cells[3].text = f"{total_stats.get('O', 0.0):.2f}"
+                        for paragraph in cells[3].paragraphs:
+                            paragraph.clear()
+                        run = cells[3].paragraphs[0].add_run(f"{total_stats.get('O', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 4:
-                        cells[4].text = f"{total_stats.get('N', 0.0):.2f}"
+                        for paragraph in cells[4].paragraphs:
+                            paragraph.clear()
+                        run = cells[4].paragraphs[0].add_run(f"{total_stats.get('N', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 5:
-                        cells[5].text = f"{total_stats.get('A', 0.0):.2f}"
+                        for paragraph in cells[5].paragraphs:
+                            paragraph.clear()
+                        run = cells[5].paragraphs[0].add_run(f"{total_stats.get('A', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 6:
-                        cells[6].text = f"{total_stats.get('Other', 0.0):.2f}"
+                        for paragraph in cells[6].paragraphs:
+                            paragraph.clear()
+                        run = cells[6].paragraphs[0].add_run(f"{total_stats.get('Other', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 7:
                         total_sum = sum(total_stats.values())
-                        cells[7].text = f"{total_sum:.2f}"
+                        for paragraph in cells[7].paragraphs:
+                            paragraph.clear()
+                        run = cells[7].paragraphs[0].add_run(f"{total_sum:.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     
                     filled_rows += 1
                     logger.info(f"✅ 填充{first_cell}行完成")

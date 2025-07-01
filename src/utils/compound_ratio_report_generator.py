@@ -1673,8 +1673,11 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 # 添加新行
                 new_row = table.add_row()
                 
-                # 设置碳数列
-                new_row.cells[0].text = str(carbon_num)
+                # 设置碳数列，使用10号字体
+                for paragraph in new_row.cells[0].paragraphs:
+                    paragraph.clear()
+                run = new_row.cells[0].paragraphs[0].add_run(str(carbon_num))
+                run.font.size = Pt(10)
                 
                 # 获取该碳数的统计数据
                 stats = carbon_distribution_stats.get(carbon_num, {
@@ -1683,59 +1686,141 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                     'monoaromatic': 0.0, 'polyaromatic': 0.0, 'heteroatom': 0.0
                 })
                 
-                # 根据表格列数填充数据（保留两位小数）
+                # 根据表格列数填充数据（保留两位小数），使用10号字体
                 if num_cols > 1:   # 正构烷烃
-                    new_row.cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                    for paragraph in new_row.cells[1].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[1].paragraphs[0].add_run(f"{stats.get('nP', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 2:   # 异构烷烃
-                    new_row.cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                    for paragraph in new_row.cells[2].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[2].paragraphs[0].add_run(f"{stats.get('iP', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 3:   # 链烯烃
-                    new_row.cells[3].text = f"{stats.get('chain_olefin', 0.0):.2f}"
+                    for paragraph in new_row.cells[3].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[3].paragraphs[0].add_run(f"{stats.get('chain_olefin', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 4:   # 环烯烃
-                    new_row.cells[4].text = f"{stats.get('cyclic_olefin', 0.0):.2f}"
+                    for paragraph in new_row.cells[4].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[4].paragraphs[0].add_run(f"{stats.get('cyclic_olefin', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 5:   # 一环烷烃
-                    new_row.cells[5].text = f"{stats.get('monocyclic_alkane', 0.0):.2f}"
+                    for paragraph in new_row.cells[5].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[5].paragraphs[0].add_run(f"{stats.get('monocyclic_alkane', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 6:   # 二环烷烃
-                    new_row.cells[6].text = f"{stats.get('bicyclic_alkane', 0.0):.2f}"
+                    for paragraph in new_row.cells[6].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[6].paragraphs[0].add_run(f"{stats.get('bicyclic_alkane', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 7:   # 烷基苯
-                    new_row.cells[7].text = f"{stats.get('alkylbenzene', 0.0):.2f}"
+                    for paragraph in new_row.cells[7].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[7].paragraphs[0].add_run(f"{stats.get('alkylbenzene', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 8:   # 一环芳烃
-                    new_row.cells[8].text = f"{stats.get('monoaromatic', 0.0):.2f}"
+                    for paragraph in new_row.cells[8].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[8].paragraphs[0].add_run(f"{stats.get('monoaromatic', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 9:   # 多环芳烃
-                    new_row.cells[9].text = f"{stats.get('polyaromatic', 0.0):.2f}"
+                    for paragraph in new_row.cells[9].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[9].paragraphs[0].add_run(f"{stats.get('polyaromatic', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 10:  # 杂原子类
-                    new_row.cells[10].text = f"{stats.get('heteroatom', 0.0):.2f}"
+                    for paragraph in new_row.cells[10].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[10].paragraphs[0].add_run(f"{stats.get('heteroatom', 0.0):.2f}")
+                    run.font.size = Pt(10)
                 if num_cols > 11:  # 总计
                     total_percent = sum(stats.values())
-                    new_row.cells[11].text = f"{total_percent:.2f}"
+                    for paragraph in new_row.cells[11].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[11].paragraphs[0].add_run(f"{total_percent:.2f}")
+                    run.font.size = Pt(10)
                 
                 logger.info(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
             
-            # 添加总计行
+            # 添加总计行，使用10号字体
             total_row = table.add_row()
-            total_row.cells[0].text = "总计"
+            for paragraph in total_row.cells[0].paragraphs:
+                paragraph.clear()
+            run = total_row.cells[0].paragraphs[0].add_run("总计")
+            run.font.size = Pt(10)
+            run.font.bold = True
+            
             if num_cols > 1:
-                total_row.cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+                for paragraph in total_row.cells[1].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[1].paragraphs[0].add_run(f"{total_stats.get('nP', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 2:
-                total_row.cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+                for paragraph in total_row.cells[2].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[2].paragraphs[0].add_run(f"{total_stats.get('iP', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 3:
-                total_row.cells[3].text = f"{total_stats.get('chain_olefin', 0.0):.2f}"
+                for paragraph in total_row.cells[3].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[3].paragraphs[0].add_run(f"{total_stats.get('chain_olefin', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 4:
-                total_row.cells[4].text = f"{total_stats.get('cyclic_olefin', 0.0):.2f}"
+                for paragraph in total_row.cells[4].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[4].paragraphs[0].add_run(f"{total_stats.get('cyclic_olefin', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 5:
-                total_row.cells[5].text = f"{total_stats.get('monocyclic_alkane', 0.0):.2f}"
+                for paragraph in total_row.cells[5].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[5].paragraphs[0].add_run(f"{total_stats.get('monocyclic_alkane', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 6:
-                total_row.cells[6].text = f"{total_stats.get('bicyclic_alkane', 0.0):.2f}"
+                for paragraph in total_row.cells[6].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[6].paragraphs[0].add_run(f"{total_stats.get('bicyclic_alkane', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 7:
-                total_row.cells[7].text = f"{total_stats.get('alkylbenzene', 0.0):.2f}"
+                for paragraph in total_row.cells[7].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[7].paragraphs[0].add_run(f"{total_stats.get('alkylbenzene', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 8:
-                total_row.cells[8].text = f"{total_stats.get('monoaromatic', 0.0):.2f}"
+                for paragraph in total_row.cells[8].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[8].paragraphs[0].add_run(f"{total_stats.get('monoaromatic', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 9:
-                total_row.cells[9].text = f"{total_stats.get('polyaromatic', 0.0):.2f}"
+                for paragraph in total_row.cells[9].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[9].paragraphs[0].add_run(f"{total_stats.get('polyaromatic', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 10:
-                total_row.cells[10].text = f"{total_stats.get('heteroatom', 0.0):.2f}"
+                for paragraph in total_row.cells[10].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[10].paragraphs[0].add_run(f"{total_stats.get('heteroatom', 0.0):.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             if num_cols > 11:
                 total_sum = sum(total_stats.values())
-                total_row.cells[11].text = f"{total_sum:.2f}"
+                for paragraph in total_row.cells[11].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[11].paragraphs[0].add_run(f"{total_sum:.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             
             logger.info(f"✅ 添加总计行: {[cell.text for cell in total_row.cells]}")
             logger.info(f"🎉 动态添加完成，表格现在有 {len(table.rows)} 行")
@@ -1791,6 +1876,12 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                         carbon_num = int(first_cell)
                         logger.info(f"识别到碳数: {carbon_num}")
                         
+                        # 设置碳数列（第一列）的字体为10号
+                        for paragraph in cells[0].paragraphs:
+                            paragraph.clear()
+                        run = cells[0].paragraphs[0].add_run(str(carbon_num))
+                        run.font.size = Pt(10)
+                        
                         # 从统计数据中获取对应的数据，如果没有则使用默认值0.0
                         stats = carbon_distribution_stats.get(carbon_num, {
                             'nP': 0.0, 'iP': 0.0, 'chain_olefin': 0.0, 'cyclic_olefin': 0.0,
@@ -1798,30 +1889,63 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                             'monoaromatic': 0.0, 'polyaromatic': 0.0, 'heteroatom': 0.0
                         })
                         
-                        # 填充各列数据（所有值都填充，包括0值，保留两位小数）
+                        # 填充各列数据（所有值都填充，包括0值，保留两位小数），使用10号字体
                         if len(cells) > 1:   # 正构烷烃
-                            cells[1].text = f"{stats.get('nP', 0.0):.2f}"
+                            for paragraph in cells[1].paragraphs:
+                                paragraph.clear()
+                            run = cells[1].paragraphs[0].add_run(f"{stats.get('nP', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 2:   # 异构烷烃
-                            cells[2].text = f"{stats.get('iP', 0.0):.2f}"
+                            for paragraph in cells[2].paragraphs:
+                                paragraph.clear()
+                            run = cells[2].paragraphs[0].add_run(f"{stats.get('iP', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 3:   # 链烯烃
-                            cells[3].text = f"{stats.get('chain_olefin', 0.0):.2f}"
+                            for paragraph in cells[3].paragraphs:
+                                paragraph.clear()
+                            run = cells[3].paragraphs[0].add_run(f"{stats.get('chain_olefin', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 4:   # 环烯烃
-                            cells[4].text = f"{stats.get('cyclic_olefin', 0.0):.2f}"
+                            for paragraph in cells[4].paragraphs:
+                                paragraph.clear()
+                            run = cells[4].paragraphs[0].add_run(f"{stats.get('cyclic_olefin', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 5:   # 一环烷烃
-                            cells[5].text = f"{stats.get('monocyclic_alkane', 0.0):.2f}"
+                            for paragraph in cells[5].paragraphs:
+                                paragraph.clear()
+                            run = cells[5].paragraphs[0].add_run(f"{stats.get('monocyclic_alkane', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 6:   # 二环烷烃
-                            cells[6].text = f"{stats.get('bicyclic_alkane', 0.0):.2f}"
+                            for paragraph in cells[6].paragraphs:
+                                paragraph.clear()
+                            run = cells[6].paragraphs[0].add_run(f"{stats.get('bicyclic_alkane', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 7:   # 烷基苯
-                            cells[7].text = f"{stats.get('alkylbenzene', 0.0):.2f}"
+                            for paragraph in cells[7].paragraphs:
+                                paragraph.clear()
+                            run = cells[7].paragraphs[0].add_run(f"{stats.get('alkylbenzene', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 8:   # 一环芳烃
-                            cells[8].text = f"{stats.get('monoaromatic', 0.0):.2f}"
+                            for paragraph in cells[8].paragraphs:
+                                paragraph.clear()
+                            run = cells[8].paragraphs[0].add_run(f"{stats.get('monoaromatic', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 9:   # 多环芳烃
-                            cells[9].text = f"{stats.get('polyaromatic', 0.0):.2f}"
+                            for paragraph in cells[9].paragraphs:
+                                paragraph.clear()
+                            run = cells[9].paragraphs[0].add_run(f"{stats.get('polyaromatic', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 10:  # 杂原子类
-                            cells[10].text = f"{stats.get('heteroatom', 0.0):.2f}"
+                            for paragraph in cells[10].paragraphs:
+                                paragraph.clear()
+                            run = cells[10].paragraphs[0].add_run(f"{stats.get('heteroatom', 0.0):.2f}")
+                            run.font.size = Pt(10)
                         if len(cells) > 11:  # 总计
                             total_percent = sum(stats.values())
-                            cells[11].text = f"{total_percent:.2f}"
+                            for paragraph in cells[11].paragraphs:
+                                paragraph.clear()
+                            run = cells[11].paragraphs[0].add_run(f"{total_percent:.2f}")
+                            run.font.size = Pt(10)
                         
                         filled_rows += 1
                         logger.info(f"✅ 填充C{carbon_num}行完成")
@@ -1833,30 +1957,81 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 elif first_cell == "总计":
                     logger.info(f"处理{first_cell}行")
                     
-                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数）
+                    # 设置总计列（第一列）的字体为10号粗体
+                    for paragraph in cells[0].paragraphs:
+                        paragraph.clear()
+                    run = cells[0].paragraphs[0].add_run("总计")
+                    run.font.size = Pt(10)
+                    run.font.bold = True
+                    
+                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数），使用10号字体和粗体
                     if len(cells) > 1:
-                        cells[1].text = f"{total_stats.get('nP', 0.0):.2f}"
+                        for paragraph in cells[1].paragraphs:
+                            paragraph.clear()
+                        run = cells[1].paragraphs[0].add_run(f"{total_stats.get('nP', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 2:
-                        cells[2].text = f"{total_stats.get('iP', 0.0):.2f}"
+                        for paragraph in cells[2].paragraphs:
+                            paragraph.clear()
+                        run = cells[2].paragraphs[0].add_run(f"{total_stats.get('iP', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 3:
-                        cells[3].text = f"{total_stats.get('chain_olefin', 0.0):.2f}"
+                        for paragraph in cells[3].paragraphs:
+                            paragraph.clear()
+                        run = cells[3].paragraphs[0].add_run(f"{total_stats.get('chain_olefin', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 4:
-                        cells[4].text = f"{total_stats.get('cyclic_olefin', 0.0):.2f}"
+                        for paragraph in cells[4].paragraphs:
+                            paragraph.clear()
+                        run = cells[4].paragraphs[0].add_run(f"{total_stats.get('cyclic_olefin', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 5:
-                        cells[5].text = f"{total_stats.get('monocyclic_alkane', 0.0):.2f}"
+                        for paragraph in cells[5].paragraphs:
+                            paragraph.clear()
+                        run = cells[5].paragraphs[0].add_run(f"{total_stats.get('monocyclic_alkane', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 6:
-                        cells[6].text = f"{total_stats.get('bicyclic_alkane', 0.0):.2f}"
+                        for paragraph in cells[6].paragraphs:
+                            paragraph.clear()
+                        run = cells[6].paragraphs[0].add_run(f"{total_stats.get('bicyclic_alkane', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 7:
-                        cells[7].text = f"{total_stats.get('alkylbenzene', 0.0):.2f}"
+                        for paragraph in cells[7].paragraphs:
+                            paragraph.clear()
+                        run = cells[7].paragraphs[0].add_run(f"{total_stats.get('alkylbenzene', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 8:
-                        cells[8].text = f"{total_stats.get('monoaromatic', 0.0):.2f}"
+                        for paragraph in cells[8].paragraphs:
+                            paragraph.clear()
+                        run = cells[8].paragraphs[0].add_run(f"{total_stats.get('monoaromatic', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 9:
-                        cells[9].text = f"{total_stats.get('polyaromatic', 0.0):.2f}"
+                        for paragraph in cells[9].paragraphs:
+                            paragraph.clear()
+                        run = cells[9].paragraphs[0].add_run(f"{total_stats.get('polyaromatic', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 10:
-                        cells[10].text = f"{total_stats.get('heteroatom', 0.0):.2f}"
+                        for paragraph in cells[10].paragraphs:
+                            paragraph.clear()
+                        run = cells[10].paragraphs[0].add_run(f"{total_stats.get('heteroatom', 0.0):.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     if len(cells) > 11:
                         total_sum = sum(total_stats.values())
-                        cells[11].text = f"{total_sum:.2f}"
+                        for paragraph in cells[11].paragraphs:
+                            paragraph.clear()
+                        run = cells[11].paragraphs[0].add_run(f"{total_sum:.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     
                     filled_rows += 1
                     logger.info(f"✅ 填充{first_cell}行完成")
@@ -2122,8 +2297,11 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 # 添加新行
                 new_row = table.add_row()
                 
-                # 设置碳数列
-                new_row.cells[0].text = str(carbon_num)
+                # 设置碳数列，使用10号字体
+                for paragraph in new_row.cells[0].paragraphs:
+                    paragraph.clear()
+                run = new_row.cells[0].paragraphs[0].add_run(str(carbon_num))
+                run.font.size = Pt(10)
                 
                 # 获取该碳数的统计数据
                 stats = carbon_distribution_stats.get(carbon_num, {
@@ -2131,34 +2309,52 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                     '腈类': 0.0, '吡咯类': 0.0, '苯胺类': 0.0, '吡啶类': 0.0, '硫醇类': 0.0, '炔类': 0.0, '其他': 0.0
                 })
                 
-                # 根据表格列数填充数据（保留两位小数）
+                # 根据表格列数填充数据（保留两位小数），使用10号字体
                 heteroatom_categories = ['醇类', '酮类', '酚类', '醛类', '酯类', '酸类', '腈类', '吡咯类', '苯胺类', '吡啶类', '硫醇类', '炔类', '其他']
                 
                 for i, category in enumerate(heteroatom_categories):
                     if num_cols > i + 1:  # +1 因为第一列是碳数
-                        new_row.cells[i + 1].text = f"{stats.get(category, 0.0):.2f}"
+                        for paragraph in new_row.cells[i + 1].paragraphs:
+                            paragraph.clear()
+                        run = new_row.cells[i + 1].paragraphs[0].add_run(f"{stats.get(category, 0.0):.2f}")
+                        run.font.size = Pt(10)
                 
                 # 总计列（如果存在）
                 if num_cols > len(heteroatom_categories) + 1:
                     total_percent = sum(stats.values())
-                    new_row.cells[len(heteroatom_categories) + 1].text = f"{total_percent:.2f}"
+                    for paragraph in new_row.cells[len(heteroatom_categories) + 1].paragraphs:
+                        paragraph.clear()
+                    run = new_row.cells[len(heteroatom_categories) + 1].paragraphs[0].add_run(f"{total_percent:.2f}")
+                    run.font.size = Pt(10)
                 
                 logger.info(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
             
-            # 添加总计行
+            # 添加总计行，使用10号字体
             total_row = table.add_row()
-            total_row.cells[0].text = "总计"
+            for paragraph in total_row.cells[0].paragraphs:
+                paragraph.clear()
+            run = total_row.cells[0].paragraphs[0].add_run("总计")
+            run.font.size = Pt(10)
+            run.font.bold = True
             
             heteroatom_categories = ['醇类', '酮类', '酚类', '醛类', '酯类', '酸类', '腈类', '吡咯类', '苯胺类', '吡啶类', '硫醇类', '炔类', '其他']
             
             for i, category in enumerate(heteroatom_categories):
                 if num_cols > i + 1:
-                    total_row.cells[i + 1].text = f"{total_stats.get(category, 0.0):.2f}"
+                    for paragraph in total_row.cells[i + 1].paragraphs:
+                        paragraph.clear()
+                    run = total_row.cells[i + 1].paragraphs[0].add_run(f"{total_stats.get(category, 0.0):.2f}")
+                    run.font.size = Pt(10)
+                    run.font.bold = True
             
             # 总计列（如果存在）
             if num_cols > len(heteroatom_categories) + 1:
                 total_sum = sum(total_stats.values())
-                total_row.cells[len(heteroatom_categories) + 1].text = f"{total_sum:.2f}"
+                for paragraph in total_row.cells[len(heteroatom_categories) + 1].paragraphs:
+                    paragraph.clear()
+                run = total_row.cells[len(heteroatom_categories) + 1].paragraphs[0].add_run(f"{total_sum:.2f}")
+                run.font.size = Pt(10)
+                run.font.bold = True
             
             logger.info(f"✅ 添加总计行: {[cell.text for cell in total_row.cells]}")
             logger.info(f"🎉 动态添加完成，表格现在有 {len(table.rows)} 行")
@@ -2216,21 +2412,33 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                         carbon_num = int(first_cell)
                         logger.info(f"识别到碳数: {carbon_num}")
                         
+                        # 设置碳数列（第一列）的字体为10号
+                        for paragraph in cells[0].paragraphs:
+                            paragraph.clear()
+                        run = cells[0].paragraphs[0].add_run(str(carbon_num))
+                        run.font.size = Pt(10)
+                        
                         # 从统计数据中获取对应的数据，如果没有则使用默认值0.0
                         stats = carbon_distribution_stats.get(carbon_num, {
                             '醇类': 0.0, '酮类': 0.0, '酚类': 0.0, '醛类': 0.0, '酯类': 0.0, '酸类': 0.0,
                             '腈类': 0.0, '吡咯类': 0.0, '苯胺类': 0.0, '吡啶类': 0.0, '硫醇类': 0.0, '炔类': 0.0, '其他': 0.0
                         })
                         
-                        # 填充各列数据（所有值都填充，包括0值，保留两位小数）
+                        # 填充各列数据（所有值都填充，包括0值，保留两位小数），使用10号字体
                         for j, category in enumerate(heteroatom_categories):
                             if len(cells) > j + 1:  # +1 因为第一列是碳数
-                                cells[j + 1].text = f"{stats.get(category, 0.0):.2f}"
+                                for paragraph in cells[j + 1].paragraphs:
+                                    paragraph.clear()
+                                run = cells[j + 1].paragraphs[0].add_run(f"{stats.get(category, 0.0):.2f}")
+                                run.font.size = Pt(10)
                         
                         # 总计列（如果存在）
                         if len(cells) > len(heteroatom_categories) + 1:
                             total_percent = sum(stats.values())
-                            cells[len(heteroatom_categories) + 1].text = f"{total_percent:.2f}"
+                            for paragraph in cells[len(heteroatom_categories) + 1].paragraphs:
+                                paragraph.clear()
+                            run = cells[len(heteroatom_categories) + 1].paragraphs[0].add_run(f"{total_percent:.2f}")
+                            run.font.size = Pt(10)
                         
                         filled_rows += 1
                         logger.info(f"✅ 填充C{carbon_num}行完成")
@@ -2242,15 +2450,30 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 elif first_cell == "总计":
                     logger.info(f"处理{first_cell}行")
                     
-                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数）
+                    # 设置总计列（第一列）的字体为10号粗体
+                    for paragraph in cells[0].paragraphs:
+                        paragraph.clear()
+                    run = cells[0].paragraphs[0].add_run("总计")
+                    run.font.size = Pt(10)
+                    run.font.bold = True
+                    
+                    # 填充总计行数据（所有值都填充，包括0值，保留两位小数），使用10号字体和粗体
                     for j, category in enumerate(heteroatom_categories):
                         if len(cells) > j + 1:
-                            cells[j + 1].text = f"{total_stats.get(category, 0.0):.2f}"
+                            for paragraph in cells[j + 1].paragraphs:
+                                paragraph.clear()
+                            run = cells[j + 1].paragraphs[0].add_run(f"{total_stats.get(category, 0.0):.2f}")
+                            run.font.size = Pt(10)
+                            run.font.bold = True
                     
                     # 总计列（如果存在）
                     if len(cells) > len(heteroatom_categories) + 1:
                         total_sum = sum(total_stats.values())
-                        cells[len(heteroatom_categories) + 1].text = f"{total_sum:.2f}"
+                        for paragraph in cells[len(heteroatom_categories) + 1].paragraphs:
+                            paragraph.clear()
+                        run = cells[len(heteroatom_categories) + 1].paragraphs[0].add_run(f"{total_sum:.2f}")
+                        run.font.size = Pt(10)
+                        run.font.bold = True
                     
                     filled_rows += 1
                     logger.info(f"✅ 填充{first_cell}行完成")

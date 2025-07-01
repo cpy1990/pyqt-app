@@ -1686,9 +1686,9 @@ class PONAReportGenerator(QObject):
                 ('序号', lambda i, _: str(i + 1)),
                 ('保留时间', lambda _, row: str(row.get('保留时间 (min)', '')).strip()),
                 ('单体名称', lambda _, row: str(row.get('中文名称', '')).strip()),
-                ('峰面积', lambda _, row: str(row.get('峰面积 (signal*min)', '')).strip()),
+                ('峰面积', lambda _, row: self._format_peak_area(row.get('峰面积 (signal*min)', ''))),
                 ('面积%', lambda _, row: str(row.get('峰面积百分比', '')).strip()),
-                ('保留指数', lambda _, row: str(row.get('保留指数 (RI)', '')).strip()),
+                ('保留指数', lambda _, row: self._format_retention_index(row.get('保留指数 (RI)', ''))),
                 ('类型', lambda _, row: self._get_pona_type_from_category(str(row.get('物质类别（二级分类）', '')).strip())),
             ]
         else:
@@ -1724,7 +1724,10 @@ class PONAReportGenerator(QObject):
                     for paragraph in cell.paragraphs:
                         paragraph.clear()
                     # 添加新内容
-                    cell.paragraphs[0].add_run(value_func(i, row))
+                    run = cell.paragraphs[0].add_run(value_func(i, row))
+                    # 如果是色谱峰积分结果表格，设置字体大小为10号
+                    if table_type == "chromatographic_integration":
+                        run.font.size = Pt(10)
 
             # 累计峰面积和面积百分比（仅对色谱峰积分结果表格）
             if table_type == "chromatographic_integration":
@@ -1778,6 +1781,44 @@ class PONAReportGenerator(QObject):
         except Exception as e:
             logger.error(f"识别表格类型时发生错误: {str(e)}")
             return "unknown"
+
+    def _format_peak_area(self, value):
+        """
+        格式化峰面积数据，保留2位小数
+        
+        Args:
+            value: 峰面积数值
+            
+        Returns:
+            str: 格式化后的字符串
+        """
+        try:
+            if value is None or str(value).strip() == '' or str(value) == 'nan':
+                return ''
+            
+            float_value = float(value)
+            return f"{float_value:.2f}"
+        except (ValueError, TypeError):
+            return str(value).strip()
+
+    def _format_retention_index(self, value):
+        """
+        格式化保留指数数据，保留1位小数
+        
+        Args:
+            value: 保留指数数值
+            
+        Returns:
+            str: 格式化后的字符串
+        """
+        try:
+            if value is None or str(value).strip() == '' or str(value) == 'nan':
+                return ''
+            
+            float_value = float(value)
+            return f"{float_value:.1f}"
+        except (ValueError, TypeError):
+            return str(value).strip()
 
     def _get_pona_type_from_category(self, category):
         """
@@ -1854,17 +1895,20 @@ class PONAReportGenerator(QObject):
                         # 保留时间列显示"总计"
                         run = cell.paragraphs[0].add_run("总计")
                         run.font.bold = True
+                        run.font.size = Pt(10)
                     elif col_name == '单体名称':
                         # 单体名称列留空
                         pass
                     elif col_name == '峰面积':
-                        # 显示峰面积总和
-                        run = cell.paragraphs[0].add_run(f"{total_peak_area:.4f}")
+                        # 显示峰面积总和，保留2位小数
+                        run = cell.paragraphs[0].add_run(f"{total_peak_area:.2f}")
                         run.font.bold = True
+                        run.font.size = Pt(10)
                     elif col_name == '面积%':
                         # 显示面积百分比总和
                         run = cell.paragraphs[0].add_run(f"{total_area_percentage:.2f}")
                         run.font.bold = True
+                        run.font.size = Pt(10)
                     elif col_name == '保留指数':
                         # 保留指数列留空
                         pass
@@ -1877,7 +1921,7 @@ class PONAReportGenerator(QObject):
                         # 可以在这里设置单元格背景色或其他样式
                         pass
             
-            logger.info(f"已添加总计行: 峰面积总和={total_peak_area:.4f}, 面积百分比总和={total_area_percentage:.2f}")
+            logger.info(f"已添加总计行: 峰面积总和={total_peak_area:.2f}, 面积百分比总和={total_area_percentage:.2f}")
             
         except Exception as e:
             logger.error(f"添加总计行时发生错误: {str(e)}")
