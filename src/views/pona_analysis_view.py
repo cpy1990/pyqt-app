@@ -4304,15 +4304,27 @@ class PONAResultDialog(QDialog):
         QTimer.singleShot(100, self.start_retention_calculation)
 
     def generate_report(self):
-        """Generate a comprehensive report of PONA analysis results - 直接生成所有三种报告"""
+        """Generate selected PONA analysis reports - 让用户选择要生成的报告类型"""
         try:
             from datetime import datetime
             from PyQt5.QtWidgets import QFileDialog
+            from dialogs import ReportSelectionDialog
             import shutil
             
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            # 第一步：让用户选择要生成的报告类型
+            report_dialog = ReportSelectionDialog(self)
+            if report_dialog.exec_() != QDialog.Accepted:
+                print("用户取消了报告类型选择")
+                return
             
-            # 让用户选择报告保存路径
+            selected_report_types = report_dialog.get_selected_reports()
+            if not selected_report_types:
+                QMessageBox.information(self, "提示", "未选择任何报告类型")
+                return
+            
+            print(f"用户选择的报告类型: {selected_report_types}")
+            
+            # 第二步：让用户选择报告保存路径
             user_selected_path = QFileDialog.getExistingDirectory(
                 self, 
                 "选择报告保存目录", 
@@ -4322,11 +4334,12 @@ class PONAResultDialog(QDialog):
             
             # 只有用户选择了路径才生成报告
             if user_selected_path:
-                print(f"用户选择了额外保存路径: {user_selected_path}")
-                # 生成报告到默认路径，同时复制到用户选择的路径
-                self._generate_all_reports(timestamp, user_selected_path)
+                print(f"用户选择了保存路径: {user_selected_path}")
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                # 生成选定的报告到默认路径，同时复制到用户选择的路径
+                self._generate_selected_reports(selected_report_types, timestamp, user_selected_path)
             else:
-                print("用户取消了报告生成")
+                print("用户取消了路径选择")
                 return  # 用户取消，不生成报告
             
         except Exception as e:
@@ -4336,8 +4349,8 @@ class PONAResultDialog(QDialog):
             traceback.print_exc()
             QMessageBox.critical(self, "报告生成错误", error_msg)
 
-    def _generate_all_reports(self, timestamp, user_selected_path=None):
-        """生成所有三种报告"""
+    def _generate_selected_reports(self, selected_report_types, timestamp, user_selected_path=None):
+        """生成用户选择的报告类型"""
         try:
             # 导入多报告生成管理器
             from utils.multi_report_generator import MultiReportGenerator
@@ -4400,8 +4413,14 @@ class PONAResultDialog(QDialog):
             
             # 连接信号
             def show_progress(percentage, message):
+                print(f"🔄 接收到进度更新: {percentage}% - {message}")  # 调试信息
                 if hasattr(self, 'loading_label'):
                     self.loading_label.setText(f"{message} ({percentage}%)")
+                    # 强制刷新UI
+                    self.loading_label.repaint()
+                    from PyQt5.QtWidgets import QApplication
+                    QApplication.processEvents()
+                    print(f"✅ 已更新UI显示: {message} ({percentage}%)")  # 调试信息
             
             def show_completed(report_paths):
                 if isinstance(report_paths, list) and len(report_paths) > 0:
@@ -4516,30 +4535,31 @@ class PONAResultDialog(QDialog):
             if hasattr(self, 'loading_overlay'):
                 self.loading_overlay.setGeometry(self.rect())
                 self.loading_overlay.raise_()
-                self.loading_label.setText("正在生成所有PONA分析报告...")
+                self.loading_label.setText("报告生成中... (0%)")
                 self.loading_overlay.setVisible(True)
                 if hasattr(self, 'spinner_movie'):
                     self.spinner_movie.start()
             
             # 使用QTimer异步执行报告生成
-            def generate_all_reports_async():
+            def generate_selected_reports_async():
                 try:
-                    # 生成所有报告到默认路径
-                    report_paths = multi_generator.generate_all_reports(
+                    # 生成选定的报告到默认路径
+                    report_paths = multi_generator.generate_selected_reports(
                         self.results_table, 
                         library_file_path,
+                        selected_report_types,
                         base_output_path
                     )
                     
                     if report_paths and len(report_paths) > 0:
-                        print(f"✅ 成功生成 {len(report_paths)} 份报告")
+                        print(f"✅ 成功生成 {len(report_paths)} 份选定报告")
                         for path in report_paths:
                             print(f"   - {path}")
                     else:
-                        print("❌ 报告生成失败或被用户取消")
+                        print("❌ 选定报告生成失败或被用户取消")
                         
                 except Exception as e:
-                    error_msg = f"生成所有报告时发生错误: {str(e)}"
+                    error_msg = f"生成选定报告时发生错误: {str(e)}"
                     print(error_msg)
                     import traceback
                     traceback.print_exc()
@@ -4554,7 +4574,7 @@ class PONAResultDialog(QDialog):
             
             # 使用QTimer延迟执行，让UI有时间更新
             from PyQt5.QtCore import QTimer
-            QTimer.singleShot(100, generate_all_reports_async)
+            QTimer.singleShot(100, generate_selected_reports_async)
             
         except Exception as e:
             error_msg = f"初始化多报告生成器时发生错误: {str(e)}"

@@ -1687,7 +1687,7 @@ class PONAReportGenerator(QObject):
                 ('保留时间', lambda _, row: str(row.get('保留时间 (min)', '')).strip()),
                 ('单体名称', lambda _, row: str(row.get('中文名称', '')).strip()),
                 ('峰面积', lambda _, row: str(row.get('峰面积 (signal*min)', '')).strip()),
-                ('面积百分比%', lambda _, row: str(row.get('峰面积百分比', '')).strip()),
+                ('面积%', lambda _, row: str(row.get('峰面积百分比', '')).strip()),
                 ('保留指数', lambda _, row: str(row.get('保留指数 (RI)', '')).strip()),
                 ('类型', lambda _, row: self._get_pona_type_from_category(str(row.get('物质类别（二级分类）', '')).strip())),
             ]
@@ -1861,7 +1861,7 @@ class PONAReportGenerator(QObject):
                         # 显示峰面积总和
                         run = cell.paragraphs[0].add_run(f"{total_peak_area:.4f}")
                         run.font.bold = True
-                    elif col_name == '面积百分比%':
+                    elif col_name == '面积%':
                         # 显示面积百分比总和
                         run = cell.paragraphs[0].add_run(f"{total_area_percentage:.2f}")
                         run.font.bold = True
@@ -1873,7 +1873,7 @@ class PONAReportGenerator(QObject):
                         pass
                     
                     # 设置总计行的样式（可选）
-                    if col_name in ['保留时间', '峰面积', '面积百分比%']:
+                    if col_name in ['保留时间', '峰面积', '面积%']:
                         # 可以在这里设置单元格背景色或其他样式
                         pass
             

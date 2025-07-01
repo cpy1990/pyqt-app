@@ -3,7 +3,7 @@ import traceback
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QPushButton, QLineEdit, QFileDialog, QMessageBox, QWidget, QGridLayout,
                              QComboBox, QDateEdit, QTimeEdit, QScrollArea, QFrame, QListWidget, QApplication,
-                             QListWidgetItem, QTextEdit)
+                             QListWidgetItem, QTextEdit, QCheckBox)
 from PyQt5.QtCore import Qt, QDateTime, pyqtSignal, QPoint, QRect, QObject
 import os
 import openpyxl
@@ -759,7 +759,7 @@ class SampleInfoDialog(QDialog):
         row1_layout.setSpacing(20)
         self.add_text_field(row1_layout, "样品名称:", "sample_name", required=True)
         self.add_combo_field(row1_layout, "样品类型:", "sample_type", 
-                           ["", "石脑油", "粗油", "标样", "中间馏分"])
+                           ["", "石脑油", "粗油", "标样", "中间馏分", "其他"])
         form_layout.addWidget(row1)
         
         # 第二行: 接收日期, 送样人
@@ -2257,3 +2257,201 @@ class ReferenceLibraryInfoDialog(QDialog):
             'notes': self.notes_edit.text().strip(),
         }
         return self.library_info 
+
+
+class ReportSelectionDialog(QDialog):
+    """报告选择对话框 - 让用户选择需要生成哪些报告"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.selected_reports = []
+        self.init_ui()
+        
+    def init_ui(self):
+        self.setWindowTitle("选择报告类型")
+        self.setFixedSize(450, 380)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        
+        # 主布局
+        layout = QVBoxLayout()
+        layout.setContentsMargins(30, 20, 30, 20)
+        layout.setSpacing(20)
+        
+        # 标题
+        title_label = QLabel("请选择需要生成的报告类型：")
+        title_label.setStyleSheet("""
+            QLabel {
+                font-size: 16px;
+                font-weight: bold;
+                color: #333333;
+                margin-bottom: 10px;
+            }
+        """)
+        layout.addWidget(title_label)
+        
+        # 报告选项容器
+        checkbox_container = QWidget()
+        checkbox_layout = QVBoxLayout(checkbox_container)
+        checkbox_layout.setContentsMargins(0, 0, 0, 0)
+        checkbox_layout.setSpacing(18)
+        
+        # 报告选项
+        self.checkboxes = {}
+        
+        reports = [
+            ('single', '单体分析报告'),
+            ('composition', '油品族组成和碳数分析报告'),
+            ('ratio', '族类内各类化合物占比分析'),
+            ('heteroatom_composition', '油品族组成和碳数分析报告（含杂原子族类）')
+        ]
+        
+        for key, name in reports:
+            checkbox = QCheckBox(name)
+            checkbox.setStyleSheet("""
+                QCheckBox {
+                    font-size: 14px;
+                    color: #333333;
+                    padding: 8px 5px;
+                    min-height: 20px;
+                    spacing: 8px;
+                }
+                QCheckBox::indicator {
+                    width: 18px;
+                    height: 18px;
+                }
+            """)
+            
+
+            self.checkboxes[key] = checkbox
+            checkbox_layout.addWidget(checkbox)
+        
+        layout.addWidget(checkbox_container)
+        
+        # 全选/取消全选按钮
+        button_layout = QHBoxLayout()
+        
+        self.select_all_btn = QPushButton("全选")
+        self.select_all_btn.clicked.connect(self.select_all)
+        self.select_all_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f5f7fa;
+                color: #333333;
+                border: 1px solid #dddddd;
+                border-radius: 4px;
+                padding: 6px 12px;
+                font-size: 12px;
+            }
+            QPushButton:hover {
+                background-color: #e9ecef;
+            }
+        """)
+        
+        self.clear_all_btn = QPushButton("取消全选")
+        self.clear_all_btn.clicked.connect(self.clear_all)
+        self.clear_all_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f5f7fa;
+                color: #333333;
+                border: 1px solid #dddddd;
+                border-radius: 4px;
+                padding: 6px 12px;
+                font-size: 12px;
+            }
+            QPushButton:hover {
+                background-color: #e9ecef;
+            }
+        """)
+        
+        button_layout.addWidget(self.select_all_btn)
+        button_layout.addWidget(self.clear_all_btn)
+        button_layout.addStretch()
+        
+        layout.addLayout(button_layout)
+        
+        # 确认和取消按钮
+        dialog_buttons = QHBoxLayout()
+        
+        self.cancel_btn = QPushButton("取消")
+        self.cancel_btn.clicked.connect(self.reject)
+        self.cancel_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f5f7fa;
+                color: #333333;
+                border: 1px solid #dddddd;
+                border-radius: 4px;
+                padding: 8px 16px;
+                font-size: 14px;
+                min-width: 80px;
+            }
+            QPushButton:hover {
+                background-color: #e9ecef;
+            }
+        """)
+        
+        self.ok_btn = QPushButton("确定")
+        self.ok_btn.clicked.connect(self.accept)
+        self.ok_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4a86e8;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                padding: 8px 16px;
+                font-size: 14px;
+                min-width: 80px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #3a76d8;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+                color: #666666;
+            }
+        """)
+        
+        dialog_buttons.addStretch()
+        dialog_buttons.addWidget(self.cancel_btn)
+        dialog_buttons.addWidget(self.ok_btn)
+        
+        layout.addLayout(dialog_buttons)
+        
+        # 设置对话框样式
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #f5f7fa;
+                border-radius: 5px;
+            }
+        """)
+        
+        self.setLayout(layout)
+        
+        # 监听复选框变化
+        for checkbox in self.checkboxes.values():
+            checkbox.stateChanged.connect(self.update_ok_button)
+        
+        # 初始状态
+        self.update_ok_button()
+        
+    def select_all(self):
+        """全选所有报告"""
+        for checkbox in self.checkboxes.values():
+            checkbox.setChecked(True)
+    
+    def clear_all(self):
+        """取消全选"""
+        for checkbox in self.checkboxes.values():
+            checkbox.setChecked(False)
+    
+    def update_ok_button(self):
+        """根据选择状态更新确定按钮"""
+        has_selection = any(checkbox.isChecked() for checkbox in self.checkboxes.values())
+        self.ok_btn.setEnabled(has_selection)
+    
+    def get_selected_reports(self):
+        """获取选中的报告类型"""
+        selected = []
+        for key, checkbox in self.checkboxes.items():
+            if checkbox.isChecked():
+                selected.append(key)
+        return selected

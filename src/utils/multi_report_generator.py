@@ -271,22 +271,316 @@ class MultiReportGenerator(QObject):
             return None, None
 
     def get_report_status_summary(self):
-        """获取报告生成状态摘要"""
-        if self.analysis_results is None:
-            return "未加载数据"
+        """
+        获取报告生成状态摘要
         
-        total_compounds = len(self.analysis_results)
+        Returns:
+            dict: 包含各种报告状态信息的字典
+        """
+        summary = {
+            'total_attempts': 4,  # 总共尝试生成的报告数量
+            'successful': 0,
+            'failed': 0,
+            'report_details': []
+        }
         
-        # 统计匹配状态
-        status_summary = f"已加载 {total_compounds} 个化合物"
+        # 这里可以根据实际需要扩展状态检查逻辑
         
-        if '匹配状态' in self.analysis_results.columns:
-            status_counts = self.analysis_results['匹配状态'].value_counts()
-            successful_matches = status_counts.get('匹配成功', 0) + status_counts.get('匹配完成', 0)
-            match_rate = (successful_matches / total_compounds * 100) if total_compounds > 0 else 0
-            status_summary += f"，成功匹配 {successful_matches} 个（{match_rate:.1f}%）"
+        return summary
+
+    def generate_selected_reports(self, results_table, library_file_path, selected_report_types, base_output_path=None):
+        """
+        生成用户选择的特定类型报告
         
-        return status_summary 
+        Args:
+            results_table: QTableWidget对象，包含分析结果
+            library_file_path (str): 标准库文件路径
+            selected_report_types (list): 用户选择的报告类型列表 ['single', 'composition', 'ratio', 'heteroatom_composition']
+            base_output_path (str, optional): 基础输出路径，如果为None则使用默认的用户数据路径
+            
+        Returns:
+            list: 生成的报告文件路径列表，失败时返回None
+        """
+        try:
+            if not selected_report_types:
+                self.error_occurred.emit("未选择任何报告类型")
+                return None
+                
+            print(f"📤 发射进度信号: 0% - 报告生成中...")  # 调试信息
+            self.progress_updated.emit(0, "报告生成中...")
+
+            # 如果没有指定基础输出路径，使用默认的用户数据路径的reports文件夹
+            if base_output_path is None:
+                # 确保reports目录存在
+                reports_dir = os.path.join(USER_DATA_DIR, "reports")
+                ensure_dir(reports_dir)
+                
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                base_output_path = os.path.join(reports_dir, f"PONA分析报告_{timestamp}")
+            
+            logger.info(f"选定的报告类型: {selected_report_types}")
+            logger.info(f"报告将保存到: {base_output_path}")
+
+            # 优先使用新的协调器架构
+            try:
+                logger.info("🚀 使用新的协调器架构生成选定的报告")
+                
+                # 连接协调器的进度信号
+                def forward_progress(percentage, message):
+                    print(f"📤 协调器发射进度信号: {percentage}% - 报告生成中...")  # 调试信息
+                    self.progress_updated.emit(percentage, "报告生成中...")
+                
+                self.coordinator.progress_updated.connect(forward_progress)
+                
+                # 第一步：处理数据
+                # 数据处理阶段细化进度
+                for process_step in [("加载数据", 5), ("处理标准库", 10), ("匹配化合物", 15), ("计算属性", 20)]:
+                    step_name, step_progress = process_step
+                    print(f"📤 发射进度信号: {step_progress}% - 报告生成中... (新架构-{step_name})")  # 调试信息
+                    self.progress_updated.emit(step_progress, "报告生成中...")
+                    from PyQt5.QtWidgets import QApplication
+                    QApplication.processEvents()
+                
+                if not self.coordinator.process_data(results_table, library_file_path):
+                    raise ValueError("数据处理失败")
+                
+                # 第二步：生成选定的报告
+                generated_reports = self._generate_selected_reports_with_coordinator(selected_report_types, base_output_path)
+                
+                if generated_reports:
+                    self.progress_updated.emit(100, "报告生成中...")
+                    logger.info(f"成功生成选定的 {len(generated_reports)} 份报告")
+                    self.report_completed.emit(generated_reports)
+                    return generated_reports
+                else:
+                    raise ValueError("协调器报告生成失败")
+                    
+            except Exception as coordinator_error:
+                logger.warning(f"新架构生成失败，回退到旧架构: {coordinator_error}")
+                
+                # 回退到旧的架构
+                logger.info("📦 回退到旧的报告生成架构")
+                
+                # 第一步：处理数据（使用单体分析报告生成器的数据处理逻辑）
+                
+                # 数据处理阶段细化进度
+                data_steps = [
+                    ("准备处理", 5),
+                    ("加载标准库", 10), 
+                    ("提取分析结果", 15),
+                    ("匹配化合物信息", 20)
+                ]
+                
+                for step_idx, (step_name, step_progress) in enumerate(data_steps):
+                    print(f"📤 发射进度信号: {step_progress}% - 报告生成中... (旧架构-{step_name})")  # 调试信息
+                    self.progress_updated.emit(step_progress, "报告生成中...")
+                    from PyQt5.QtWidgets import QApplication
+                    QApplication.processEvents()
+                    
+                    # 执行对应的处理步骤
+                    if step_idx == 1:  # 加载标准库
+                        if not self.single_report_generator.load_standard_library(library_file_path):
+                            raise ValueError("加载标准库失败")
+                    elif step_idx == 2:  # 提取分析结果
+                        if not self.single_report_generator.extract_analysis_results(results_table):
+                            raise ValueError("提取分析结果失败")
+                    elif step_idx == 3:  # 匹配化合物信息
+                        if not self.single_report_generator.enrich_with_standard_library():
+                            raise ValueError("标准库匹配失败")
+
+                # 获取处理后的数据
+                self.analysis_results = self.single_report_generator.analysis_results
+                self.standard_library_data = self.single_report_generator.standard_library_data
+
+                # 为其他报告生成器设置数据
+                self.composition_report_generator.set_analysis_data(
+                    self.analysis_results, self.standard_library_data
+                )
+                self.ratio_report_generator.set_analysis_data(
+                    self.analysis_results, self.standard_library_data
+                )
+                self.heteroatom_composition_generator.set_analysis_data(
+                    self.analysis_results, self.standard_library_data
+                )
+
+                # 第二步：根据选择生成对应的报告
+                generated_reports = self._generate_selected_reports_legacy(selected_report_types, base_output_path)
+                
+                # 完成
+                self.progress_updated.emit(100, "报告生成中...")
+                
+                # 清理临时PNG文件
+                self._cleanup_temporary_png_files()
+                
+                if generated_reports:
+                    logger.info(f"成功生成选定的 {len(generated_reports)} 份报告")
+                    self.report_completed.emit(generated_reports)
+                    return generated_reports
+                else:
+                    raise ValueError("选定的报告生成都失败了")
+
+        except Exception as e:
+            error_msg = f"生成选定报告过程中发生错误: {str(e)}"
+            logger.error(error_msg)
+            import traceback
+            logger.error(f"详细错误信息: {traceback.format_exc()}")
+            self.error_occurred.emit(error_msg)
+            return None
+
+    def _generate_selected_reports_with_coordinator(self, selected_report_types, base_output_path):
+        """使用协调器生成选定的报告"""
+        generated_reports = []
+        
+        # 报告类型映射
+        report_methods = {
+            'single': lambda path: self.coordinator.generate_pona_word_report(path),
+            'composition': lambda path: self.coordinator.generate_oil_composition_report(path), 
+            'ratio': lambda path: self.coordinator.generate_compound_ratio_report(path),
+            'heteroatom_composition': lambda path: self.coordinator.generate_heteroatom_composition_report(path)
+        }
+        
+        report_names = {
+            'single': '单体分析报告',
+            'composition': '油品族组成和碳数分析报告',
+            'ratio': '族类内各类化合物占比分析报告', 
+            'heteroatom_composition': '油品族组成和碳数分析报告（含杂原子族类）'
+        }
+        
+        # 计算进度步长
+        step_size = 80 / len(selected_report_types)  # 80%用于生成报告，20%用于数据处理
+        current_progress = 20  # 从20%开始
+        
+        for i, report_type in enumerate(selected_report_types):
+            if report_type in report_methods:
+                try:
+                    # 报告开始进度
+                    start_progress = int(current_progress + i * step_size)
+                    end_progress = int(current_progress + (i + 1) * step_size)
+                    
+                    # 细化进度更新：每个报告生成分为4个阶段
+                    stages = ["开始处理", "生成内容", "处理图表", "完成保存"]
+                    stage_step = (end_progress - start_progress) / len(stages)
+                    
+                    for stage_idx, stage in enumerate(stages):
+                        stage_progress = int(start_progress + stage_idx * stage_step)
+                        print(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (新架构-{stage})")  # 调试信息
+                        self.progress_updated.emit(stage_progress, "报告生成中...")
+                        
+                        # 添加小延迟模拟处理过程
+                        from PyQt5.QtCore import QTimer
+                        from PyQt5.QtWidgets import QApplication
+                        QApplication.processEvents()
+                        
+                        # 在开始阶段后生成报告
+                        if stage_idx == 1:  # 在"生成内容"阶段执行实际生成
+                            # 生成输出路径
+                            output_path = f"{base_output_path}_{report_names[report_type]}.docx"
+                            
+                            # 调用对应的生成方法
+                            success = report_methods[report_type](output_path)
+                            
+                            if success and os.path.exists(output_path):
+                                generated_reports.append(output_path)
+                                logger.info(f"{report_names[report_type]}生成成功: {output_path}")
+                            else:
+                                logger.error(f"{report_names[report_type]}生成失败")
+                                break
+                    
+                    # 最终完成进度
+                    print(f"📤 发射进度信号: {end_progress}% - 报告生成中... (新架构-完成)")  # 调试信息
+                    self.progress_updated.emit(end_progress, "报告生成中...")
+                    
+                except Exception as e:
+                    logger.error(f"生成{report_names[report_type]}失败: {str(e)}")
+        
+        return generated_reports
+
+    def _generate_selected_reports_legacy(self, selected_report_types, base_output_path):
+        """使用旧架构生成选定的报告"""
+        generated_reports = []
+        
+        # 报告生成器和路径映射
+        report_generators = {
+            'single': (self.single_report_generator, '单体分析报告'),
+            'composition': (self.composition_report_generator, '油品族组成和碳数分析报告'),
+            'ratio': (self.ratio_report_generator, '族类内各类化合物占比分析报告'),
+            'heteroatom_composition': (self.heteroatom_composition_generator, '油品族组成和碳数分析报告（含杂原子族类）')
+        }
+        
+        # 计算进度步长
+        step_size = 80 / len(selected_report_types)  # 80%用于生成报告，20%用于数据处理
+        current_progress = 20  # 从20%开始
+        
+        for i, report_type in enumerate(selected_report_types):
+            if report_type in report_generators:
+                try:
+                    generator, report_name = report_generators[report_type]
+                    
+                    # 报告开始进度
+                    start_progress = int(current_progress + i * step_size)
+                    end_progress = int(current_progress + (i + 1) * step_size)
+                    
+                    # 细化进度更新：每个报告生成分为6个阶段
+                    stages = ["准备数据", "生成表格", "计算统计", "创建图表", "格式化文档", "完成保存"]
+                    stage_step = (end_progress - start_progress) / len(stages)
+                    
+                    # 连接报告生成器的进度信号（如果支持）
+                    def on_generator_progress(percentage, message):
+                        # 将生成器内部进度映射到当前报告的进度范围
+                        mapped_progress = int(start_progress + (percentage / 100) * (end_progress - start_progress))
+                        print(f"📤 发射进度信号: {mapped_progress}% - 报告生成中... (旧架构-内部{percentage}%)")  # 调试信息
+                        self.progress_updated.emit(mapped_progress, "报告生成中...")
+                    
+                    # 连接生成器的进度信号
+                    if hasattr(generator, 'progress_updated'):
+                        generator.progress_updated.connect(on_generator_progress)
+                    
+                    # 模拟细化进度
+                    for stage_idx, stage in enumerate(stages):
+                        stage_progress = int(start_progress + stage_idx * stage_step)
+                        print(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (旧架构-{stage})")  # 调试信息
+                        self.progress_updated.emit(stage_progress, "报告生成中...")
+                        
+                        # 添加小延迟模拟处理过程
+                        from PyQt5.QtCore import QTimer
+                        from PyQt5.QtWidgets import QApplication
+                        QApplication.processEvents()
+                        
+                        # 在第2阶段执行实际生成
+                        if stage_idx == 1:  # 在"生成表格"阶段执行实际生成
+                            # 生成输出路径
+                            output_path = f"{base_output_path}_{report_name}.docx"
+                            
+                            # 生成报告
+                            if report_type == 'single':
+                                # 单体分析报告特殊处理
+                                result_path = generator.generate_word_report(output_path, emit_signal=False)
+                            else:
+                                # 其他报告
+                                result_path = generator.generate_word_report(output_path)
+                            
+                            if result_path and os.path.exists(result_path):
+                                generated_reports.append(result_path)
+                                logger.info(f"{report_name}生成成功: {result_path}")
+                            else:
+                                logger.error(f"{report_name}生成失败")
+                                break
+                    
+                    # 断开进度信号连接
+                    if hasattr(generator, 'progress_updated'):
+                        try:
+                            generator.progress_updated.disconnect(on_generator_progress)
+                        except:
+                            pass
+                    
+                    # 最终完成进度
+                    print(f"📤 发射进度信号: {end_progress}% - 报告生成中... (旧架构-完成)")  # 调试信息
+                    self.progress_updated.emit(end_progress, "报告生成中...")
+                    
+                except Exception as e:
+                    logger.error(f"生成{report_name}失败: {str(e)}")
+        
+        return generated_reports
     
     def _cleanup_temporary_png_files(self):
         """清理临时PNG文件"""
