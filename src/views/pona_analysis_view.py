@@ -2014,7 +2014,7 @@ class PONAResultDialog(QDialog):
                         'row': row,
                         'sample_rt': sample_rt
                     })
-                    print(f"✓ 匹配: Row {row+1} (RT={sample_rt:.3f}) <-> {ref_peak['name']} (RT={ref_rt:.3f}, diff={difference:.3f})")
+                    logger.debug(f"✓ 匹配: Row {row+1} (RT={sample_rt:.3f}) <-> {ref_peak['name']} (RT={ref_rt:.3f}, diff={difference:.3f})")
             
             if possible_matches:
                 total_matches += len(possible_matches)
@@ -2078,8 +2078,8 @@ class PONAResultDialog(QDialog):
                     
                     # 记录选择
                     self.selected_reference_peaks[peak_name] = row
-                    
-                    print(f"自动选择: {peak_name} -> Row {row+1} (RT: {selection['sample_rt']:.3f}, 差值: {selection['difference']:.3f})")
+
+                    logger.debug(f"自动选择: {peak_name} -> Row {row+1} (RT: {selection['sample_rt']:.3f}, 差值: {selection['difference']:.3f})")
         
         # 更新所有下拉菜单的可用状态
         for row in range(self.results_table.rowCount()):
@@ -3305,7 +3305,13 @@ class PONAResultDialog(QDialog):
                                 
                             if kovats_index_col and pd.notna(row[kovats_index_col]):
                                 try:
-                                    item['kovats_index'] = float(row[kovats_index_col])
+                                    # 尝试转换为浮点数，并检查是否为有效数值
+                                    kovats_value = float(row[kovats_index_col])
+                                    # 检查是否为NaN或无穷大
+                                    if math.isnan(kovats_value) or math.isinf(kovats_value):
+                                        item['kovats_index'] = None
+                                    else:
+                                        item['kovats_index'] = kovats_value
                                 except (ValueError, TypeError):
                                     item['kovats_index'] = None
                             else:
@@ -3313,7 +3319,13 @@ class PONAResultDialog(QDialog):
                                 
                             if linear_index_col and pd.notna(row[linear_index_col]):
                                 try:
-                                    item['linear_index'] = float(row[linear_index_col])
+                                    # 尝试转换为浮点数，并检查是否为有效数值
+                                    linear_value = float(row[linear_index_col])
+                                    # 检查是否为NaN或无穷大
+                                    if math.isnan(linear_value) or math.isinf(linear_value):
+                                        item['linear_index'] = None
+                                    else:
+                                        item['linear_index'] = linear_value
                                 except (ValueError, TypeError):
                                     item['linear_index'] = None
                             else:
@@ -3789,7 +3801,7 @@ class PONAResultDialog(QDialog):
             # Calculate retention index using the appropriate formula
             if retention_time <= 20.0:
                 # Debug print
-                print(
+                logger.debug(
                     f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
 
                 # Calculate retention index using Kovats formula with logarithms
@@ -3805,11 +3817,11 @@ class PONAResultDialog(QDialog):
                 retention_index = 100 * (n + (log_t_x - log_t_n) / (log_t_n_plus_1 - log_t_n))
 
                 # Print debug info
-                print(
+                logger.debug(
                     f"Calculation: 100 * ({n} + ({log_t_x} - {log_t_n}) / ({log_t_n_plus_1} - {log_t_n})) = {retention_index}")
             else:
                 # Linear formula (direct retention times)
-                print(
+                logger.debug(
                     f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
                 n = lower_ref[0]
                 t_x = retention_time
@@ -3819,23 +3831,23 @@ class PONAResultDialog(QDialog):
                 retention_index = 100 * (n + (t_x - t_n) / (t_n_plus_1 - t_n))
 
                 # Print debug info
-                print(
+                logger.debug(
                     f"Calculation: 100 * ({n} + ({t_x} - {t_n}) / ({t_n_plus_1} - {t_n})) = {retention_index}")
 
             # Make sure we don't have negative values (which would indicate an error)
             if retention_index < 0:
-                print(f"Warning: Negative retention index calculated: {retention_index}")
+                logger.debug(f"Warning: Negative retention index calculated: {retention_index}")
                 if n > 0:
                     # As a fallback, just use carbon number * 100
                     retention_index = n * 100
-                    print(f"Fallback to basic index: {retention_index}")
+                    logger.debug(f"Fallback to basic index: {retention_index}")
 
             # Format to 3 decimal places and set the value, ensuring trailing zeros are preserved
             retention_index_cell.setText(f"{retention_index:.3f}")
 
         except (ValueError, TypeError, ZeroDivisionError) as e:
             # In case of any error, clear the retention index
-            print(f"Error calculating retention index with library data: {e}")
+            logger.error(f"Error calculating retention index with library data: {e}")
             retention_index_cell.setText("")
 
     def update_retention_index(self, row, carbon_col, retention_index_col):
@@ -3938,7 +3950,7 @@ class PONAResultDialog(QDialog):
             if retention_time <= 20.0:
                 # Kovats formula with logarithms
                 n = lower_ref[0]
-                print(f"n: {n}")
+                logger.debug(f"n: {n}")
                 log_t_x = math.log10(retention_time)
                 log_t_n = math.log10(lower_ref[1])
                 log_t_n_plus_1 = math.log10(upper_ref[1])
@@ -3958,7 +3970,7 @@ class PONAResultDialog(QDialog):
 
         except (ValueError, TypeError, ZeroDivisionError) as e:
             # In case of any error, clear the retention index
-            print(f"Error calculating retention index: {e}")
+            logger.error(f"Error calculating retention index: {e}")
             retention_index_cell.setText("")
 
     def find_matches(self, row, retention_index_col, match_result_col, match_status_col, library_data):
@@ -4018,7 +4030,7 @@ class PONAResultDialog(QDialog):
             
             # Debug info
             index_type = "Kovats" if use_kovats else "线性"
-            print(f"Row {row+1}: RT={retention_time:.3f}, RI={retention_index:.2f}, 使用{index_type}指数匹配")
+            logger.debug(f"Row {row+1}: RT={retention_time:.3f}, RI={retention_index:.2f}, 使用{index_type}指数匹配")
             
             # Find all matches within tolerance
             matches = []
@@ -4038,68 +4050,51 @@ class PONAResultDialog(QDialog):
                 # Count stats for debugging
                 total_compounds += 1
                 
-                # Prepare dropdown item display and sorting data
-                if use_kovats:
-                    # Using Kovats index for RT <= 20
-                    if item.get('kovats_index') is not None:
-                        has_kovats += 1
-                        reference_index = item['kovats_index']
-                        display_text = f"{item['name']}/{reference_index:.1f}"
-                        difference = abs(retention_index - reference_index)
-                        dropdown_items.append({
-                            'text': display_text,
-                            'data': item,
-                            'difference': difference,
-                            'has_index': True,
-                            'index_type': 'Kovats指数'
-                        })
-                        
-                        tolerance = item.get('tolerance', default_tolerance)
-                        if difference <= tolerance:
-                            matches.append((item, difference, "Kovats指数"))
-                            print(f"  匹配: {item['name']}, Kovats指数={reference_index:.2f}, 差值={difference:.2f}")
-                    else:
-                        # No Kovats index available
-                        display_text = f"{item['name']}/NaN"
-                        dropdown_items.append({
-                            'text': display_text,
-                            'data': item,
-                            'difference': float('inf'),  # Sort to end
-                            'has_index': False,
-                            'index_type': 'Kovats指数'
-                        })
+                # 实现优先级逻辑：优先使用Kovats指数，如果没有则使用线性指数
+                reference_index = None
+                index_type_used = None
+                
+                # 第一优先级：使用Kovats指数
+                if item.get('kovats_index') is not None:
+                    reference_index = item['kovats_index']
+                    index_type_used = 'Kovats指数'
+                    has_kovats += 1
+                # 第二优先级：如果Kovats指数为空，使用线性指数
+                elif item.get('linear_index') is not None:
+                    reference_index = item['linear_index']
+                    index_type_used = '线性指数'
+                    has_linear += 1
+                
+                # 根据是否有有效指数来处理
+                if reference_index is not None:
+                    # 有有效的保留指数
+                    display_text = f"{item['name']}/{reference_index:.1f}"
+                    difference = abs(retention_index - reference_index)
+                    dropdown_items.append({
+                        'text': display_text,
+                        'data': item,
+                        'difference': difference,
+                        'has_index': True,
+                        'index_type': index_type_used
+                    })
+                    
+                    tolerance = item.get('tolerance', default_tolerance)
+                    if difference <= tolerance:
+                        matches.append((item, difference, index_type_used))
+                        logger.debug(f"  匹配: {item['name']}, {index_type_used}={reference_index:.2f}, 差值={difference:.2f}")
                 else:
-                    # Using Linear index for RT > 20
-                    if item.get('linear_index') is not None:
-                        has_linear += 1
-                        reference_index = item['linear_index']
-                        display_text = f"{item['name']}/{reference_index:.1f}"
-                        difference = abs(retention_index - reference_index)
-                        dropdown_items.append({
-                            'text': display_text,
-                            'data': item,
-                            'difference': difference,
-                            'has_index': True,
-                            'index_type': '线性指数'
-                        })
-                        
-                        tolerance = item.get('tolerance', default_tolerance)
-                        if difference <= tolerance:
-                            matches.append((item, difference, "线性指数"))
-                            print(f"  匹配: {item['name']}, 线性指数={reference_index:.2f}, 差值={difference:.2f}")
-                    else:
-                        # No Linear index available
-                        display_text = f"{item['name']}/NaN"
-                        dropdown_items.append({
-                            'text': display_text,
-                            'data': item,
-                            'difference': float('inf'),  # Sort to end
-                            'has_index': False,
-                            'index_type': '线性指数'
-                        })
-            
-            print(f"  标准库总计 {total_compounds} 个化合物, {has_kovats} 个有Kovats指数, {has_linear} 个有线性指数")
-            print(f"  找到 {len(matches)} 个匹配项")
+                    # 没有有效的保留指数，显示NaN
+                    display_text = f"{item['name']}/NaN"
+                    dropdown_items.append({
+                        'text': display_text,
+                        'data': item,
+                        'difference': float('inf'),  # Sort to end
+                        'has_index': False,
+                        'index_type': '无指数'
+                    })
+
+            logger.debug(f"  标准库总计 {total_compounds} 个化合物, {has_kovats} 个有Kovats指数, {has_linear} 个有线性指数")
+            logger.debug(f"  找到 {len(matches)} 个匹配项")
             
             # Sort dropdown items:
             # 1. Items with valid indices first, sorted by difference
@@ -4170,7 +4165,7 @@ class PONAResultDialog(QDialog):
                         match_status_cell.setBackground(QBrush(QColor("#ffe066")))  # 黄色背景
                 
         except (ValueError, TypeError) as e:
-            print(f"Error finding matches: {e}")
+            logger.error(f"Error finding matches: {e}")
             # If error occurs, set empty dropdown
             match_result_dropdown = TableCellDropdown(self.results_table)
             
@@ -4222,7 +4217,7 @@ class PONAResultDialog(QDialog):
             # Get calculated retention index
             retention_index = float(ri_cell.text())
             
-            # Determine which index to use based on retention time（从第1列开始，因为第0列是序号）
+            # 获取保留时间用于调试（但不再用于决定使用哪个指数）
             retention_time_col = 2  # 默认第2列（考虑序号列偏移）
             for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
                 header = self.results_table.horizontalHeaderItem(i).text()
@@ -4237,14 +4232,16 @@ class PONAResultDialog(QDialog):
                 return
                 
             retention_time = float(rt_cell.text())
-            use_kovats = retention_time <= 20.0
             
-            # Get reference index from selected data
+            # 使用优先级逻辑：优先使用Kovats指数，如果没有则使用线性指数
             reference_index = None
-            if use_kovats and selected_data.get('kovats_index') is not None:
+            index_type_used = None
+            if selected_data.get('kovats_index') is not None:
                 reference_index = selected_data['kovats_index']
-            elif not use_kovats and selected_data.get('linear_index') is not None:
+                index_type_used = 'Kovats指数'
+            elif selected_data.get('linear_index') is not None:
                 reference_index = selected_data['linear_index']
+                index_type_used = '线性指数'
                 
             # If reference index is not available
             if reference_index is None:
@@ -4663,25 +4660,25 @@ class PONAResultDialog(QDialog):
                             df = None
                             try:
                                 df = pd.read_excel(ref_lib_path, sheet_name=0, engine='openpyxl')
-                                print(f"Successfully loaded Excel file with openpyxl engine: {len(df)} rows and {len(df.columns)} columns")
+                                logger.debug(f"Successfully loaded Excel file with openpyxl engine: {len(df)} rows and {len(df.columns)} columns")
                             except Exception as e1:
-                                print(f"Failed to read with openpyxl: {e1}")
+                                logger.debug(f"Failed to read with openpyxl: {e1}")
                                 try:
                                     df = pd.read_excel(ref_lib_path, sheet_name=0, engine='xlrd')
-                                    print(f"Successfully loaded Excel file with xlrd engine: {len(df)} rows and {len(df.columns)} columns")
+                                    logger.debug(f"Successfully loaded Excel file with xlrd engine: {len(df)} rows and {len(df.columns)} columns")
                                 except Exception as e2:
-                                    print(f"Failed to read with xlrd: {e2}")
+                                    logger.debug(f"Failed to read with xlrd: {e2}")
                                     # 尝试作为CSV读取
                                     try:
                                         df = pd.read_csv(ref_lib_path, encoding='utf-8')
-                                        print(f"Successfully loaded as CSV file: {len(df)} rows and {len(df.columns)} columns")
+                                        logger.debug(f"Successfully loaded as CSV file: {len(df)} rows and {len(df.columns)} columns")
                                     except Exception as e3:
-                                        print(f"Failed to read as CSV with UTF-8: {e3}")
+                                        logger.debug(f"Failed to read as CSV with UTF-8: {e3}")
                                         try:
                                             df = pd.read_csv(ref_lib_path, encoding='gbk')
-                                            print(f"Successfully loaded as CSV file with GBK encoding: {len(df)} rows and {len(df.columns)} columns")
+                                            logger.debug(f"Successfully loaded as CSV file with GBK encoding: {len(df)} rows and {len(df.columns)} columns")
                                         except Exception as e4:
-                                            print(f"Failed to read as CSV with GBK: {e4}")
+                                            logger.debug(f"Failed to read as CSV with GBK: {e4}")
                                             raise Exception("Unable to read file with any supported format")
                             
                             if df is None or len(df) == 0:
@@ -4689,9 +4686,9 @@ class PONAResultDialog(QDialog):
                                 return reference_peak_data
                             
                             # 打印所有列名进行调试
-                            print("Available columns in reference library:")
+                            logger.debug("Available columns in reference library:")
                             for i, col in enumerate(df.columns):
-                                print(f"  Column {i}: '{col}'")
+                                logger.debug(f"  Column {i}: '{col}'")
                             
                             # 检查文件是否是样品数据而不是参考峰标准库
                             # 样品数据通常只有保留时间和峰面积两列
@@ -4715,35 +4712,35 @@ class PONAResultDialog(QDialog):
                                 col_str = str(col).lower()
                                 if '保留时间' in col_str or 'rt' in col_str or '时间' in col_str:
                                     rt_col = col
-                                    print(f"Found retention time column: '{col}'")
+                                    logger.debug(f"Found retention time column: '{col}'")
                                 elif '正构烷烃' in col_str or '化合物' in col_str or '名称' in col_str or 'compound' in col_str or 'name' in col_str:
                                     name_col = col
-                                    print(f"Found compound name column: '{col}'")
+                                    logger.debug(f"Found compound name column: '{col}'")
                                 elif '误差' in col_str or 'tolerance' in col_str or '±' in col_str or '偏差' in col_str:
                                     tolerance_col = col
-                                    print(f"Found tolerance column: '{col}'")
-                            
-                            print(f"Column mapping - RT: {rt_col}, Name: {name_col}, Tolerance: {tolerance_col}")
+                                    logger.debug(f"Found tolerance column: '{col}'")
+
+                            logger.debug(f"Column mapping - RT: {rt_col}, Name: {name_col}, Tolerance: {tolerance_col}")
                             
                             if not rt_col:
-                                print("❌ Warning: No retention time column found!")
-                                print("Expected column names containing: '保留时间', 'RT', '时间', 'retention time'")
+                                logger.debug("❌ Warning: No retention time column found!")
+                                logger.debug("Expected column names containing: '保留时间', 'RT', '时间', 'retention time'")
                             
                             if not name_col:
-                                print("❌ Warning: No compound name column found!")
-                                print("Expected column names containing: '正构烷烃', '化合物', '名称', 'compound', 'name'")
-                                print("❌ 这可能不是有效的参考峰标准库文件")
+                                logger.debug("❌ Warning: No compound name column found!")
+                                logger.debug("Expected column names containing: '正构烷烃', '化合物', '名称', 'compound', 'name'")
+                                logger.debug("❌ 这可能不是有效的参考峰标准库文件")
                                 return reference_peak_data
                             
                             # 打印前几行数据进行调试
-                            print("First 3 rows of data:")
+                            logger.debug("First 3 rows of data:")
                             for i in range(min(3, len(df))):
-                                print(f"  Row {i}: {dict(df.iloc[i])}")
+                                logger.debug(f"  Row {i}: {dict(df.iloc[i])}")
                             
                             # 打印支持的正构烷烃名称
-                            print("Supported reference peaks:")
+                            logger.debug("Supported reference peaks:")
                             for peak in self.reference_peaks:
-                                print(f"  '{peak}'")
+                                logger.debug(f"  '{peak}'")
                             
                             # 提取正构烷烃数据
                             processed_rows = 0
@@ -4755,34 +4752,34 @@ class PONAResultDialog(QDialog):
                                     # 检查化合物名称是否包含正构烷烃
                                     if name_col and pd.notna(row[name_col]):
                                         compound_name = str(row[name_col]).strip()
-                                        print(f"Processing row {idx}: compound = '{compound_name}'")
+                                        logger.debug(f"Processing row {idx}: compound = '{compound_name}'")
                                         
                                         # 检查是否是正构烷烃
                                         found_alkane = None
                                         for peak_name in self.reference_peaks:
                                             if peak_name in compound_name:
                                                 found_alkane = peak_name
-                                                print(f"  Matched '{compound_name}' to reference peak '{peak_name}'")
+                                                logger.debug(f"  Matched '{compound_name}' to reference peak '{peak_name}'")
                                                 break
                                         
                                         if not found_alkane:
-                                            print(f"  No match found for '{compound_name}'")
+                                            logger.debug(f"  No match found for '{compound_name}'")
                                         
                                         if found_alkane and rt_col and pd.notna(row[rt_col]):
                                             try:
                                                 rt_value = float(row[rt_col])
-                                                print(f"  RT value: {rt_value}")
+                                                logger.debug(f"  RT value: {rt_value}")
                                                 
                                                 # 获取误差范围，如果没有则使用默认值
                                                 tolerance = 0.5  # 默认误差范围
                                                 if tolerance_col and pd.notna(row[tolerance_col]):
                                                     try:
                                                         tolerance = float(row[tolerance_col])
-                                                        print(f"  Custom tolerance: {tolerance}")
+                                                        logger.debug(f"  Custom tolerance: {tolerance}")
                                                     except (ValueError, TypeError):
-                                                        print(f"  Failed to parse tolerance, using default: {tolerance}")
+                                                        logger.error(f"  Failed to parse tolerance, using default: {tolerance}")
                                                 else:
-                                                    print(f"  No tolerance column or value, using default: {tolerance}")
+                                                    logger.debug(f"  No tolerance column or value, using default: {tolerance}")
                                                 
                                                 reference_peak_data.append({
                                                     'name': found_alkane,
@@ -4792,22 +4789,22 @@ class PONAResultDialog(QDialog):
                                                 })
                                                 
                                                 matched_rows += 1
-                                                print(f"  ✓ Added reference peak: {found_alkane}, RT: {rt_value}, Tolerance: ±{tolerance}")
+                                                logger.debug(f"  ✓ Added reference peak: {found_alkane}, RT: {rt_value}, Tolerance: ±{tolerance}")
                                                 
                                             except (ValueError, TypeError) as e:
                                                 print(f"  Error parsing RT value: {e}")
                                         else:
                                             if not found_alkane:
-                                                print(f"  Skipped: compound name doesn't match any reference peak")
+                                                logger.debug(f"  Skipped: compound name doesn't match any reference peak")
                                             elif not rt_col:
-                                                print(f"  Skipped: no retention time column found")
+                                                logger.debug(f"  Skipped: no retention time column found")
                                             elif pd.isna(row[rt_col]):
-                                                print(f"  Skipped: retention time value is empty")
+                                                logger.debug(f"  Skipped: retention time value is empty")
                                     else:
-                                        print(f"Row {idx}: No compound name or empty compound name")
+                                        logger.debug(f"Row {idx}: No compound name or empty compound name")
                                             
                                 except (ValueError, TypeError) as e:
-                                    print(f"Error processing row {idx}: {e}")
+                                    logger.error(f"Error processing row {idx}: {e}")
                                     continue
                             
                             print(f"Processing summary: {processed_rows} rows processed, {matched_rows} reference peaks found")
@@ -4911,8 +4908,8 @@ class PONAResultDialog(QDialog):
                 if is_tolerance:
                     status += "📏误差范围 "
                     found_tolerance = True
-                
-                print(f"  列 {i}: '{col}' {status}")
+
+                logger.debug(f"  列 {i}: '{col}' {status}")
             
             print(f"\n📊 必需列检查:")
             print(f"  保留时间列: {'✓' if found_rt else '❌'}")
@@ -5723,7 +5720,13 @@ class PONAResultDialog(QDialog):
                             
                         if kovats_index_col and pd.notna(row[kovats_index_col]):
                             try:
-                                item['kovats_index'] = float(row[kovats_index_col])
+                                # 尝试转换为浮点数，并检查是否为有效数值
+                                kovats_value = float(row[kovats_index_col])
+                                # 检查是否为NaN或无穷大
+                                if math.isnan(kovats_value) or math.isinf(kovats_value):
+                                    item['kovats_index'] = None
+                                else:
+                                    item['kovats_index'] = kovats_value
                             except (ValueError, TypeError):
                                 item['kovats_index'] = None
                         else:
@@ -5731,7 +5734,13 @@ class PONAResultDialog(QDialog):
                             
                         if linear_index_col and pd.notna(row[linear_index_col]):
                             try:
-                                item['linear_index'] = float(row[linear_index_col])
+                                # 尝试转换为浮点数，并检查是否为有效数值
+                                linear_value = float(row[linear_index_col])
+                                # 检查是否为NaN或无穷大
+                                if math.isnan(linear_value) or math.isinf(linear_value):
+                                    item['linear_index'] = None
+                                else:
+                                    item['linear_index'] = linear_value
                             except (ValueError, TypeError):
                                 item['linear_index'] = None
                         else:
