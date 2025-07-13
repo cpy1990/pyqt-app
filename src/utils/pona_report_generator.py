@@ -614,8 +614,8 @@ class PONAReportGenerator(QObject):
             total_sample_mass = 0.0
 
             # 添加调试日志
-            logger.info(f"开始计算元素含量，有效行数: {len(valid_rows)}")
-            logger.info(f"有效行索引: {valid_rows}")
+            # logger.info(f"开始计算元素含量，有效行数: {len(valid_rows)}")
+            # logger.info(f"有效行索引: {valid_rows}")
 
             # 计算每个化合物对总元素质量的贡献
             for idx in valid_rows:
@@ -630,13 +630,13 @@ class PONAReportGenerator(QObject):
                 molecular_weight = self._safe_float(row.get('分子量  （四位小数）', 0))
 
                 # 详细调试日志：记录每一行的原始数据
-                logger.info(f"行{idx}数据检查:")
-                logger.info(f"  匹配结果: {row.get('匹配结果', 'N/A')}")
-                logger.info(f"  原始氧数: {repr(row.get('氧数', 'N/A'))} -> 转换后: {oxygen_count}")
-                logger.info(f"  原始氮数: {repr(row.get('氮数', 'N/A'))} -> 转换后: {nitrogen_count}")
-                logger.info(f"  原始硫数: {repr(row.get('硫数', 'N/A'))} -> 转换后: {sulfur_count}")
-                logger.info(f"  质量百分比: {mass_percent:.6f}")
-                logger.info(f"  分子量: {molecular_weight}")
+                # logger.info(f"行{idx}数据检查:")
+                # logger.info(f"  匹配结果: {row.get('匹配结果', 'N/A')}")
+                # logger.info(f"  原始氧数: {repr(row.get('氧数', 'N/A'))} -> 转换后: {oxygen_count}")
+                # logger.info(f"  原始氮数: {repr(row.get('氮数', 'N/A'))} -> 转换后: {nitrogen_count}")
+                # logger.info(f"  原始硫数: {repr(row.get('硫数', 'N/A'))} -> 转换后: {sulfur_count}")
+                # logger.info(f"  质量百分比: {mass_percent:.6f}")
+                # logger.info(f"  分子量: {molecular_weight}")
 
                 if molecular_weight <= 0 or mass_percent <= 0:
                     logger.info(f"  跳过行{idx}: 分子量或质量百分比无效")
@@ -1333,12 +1333,12 @@ class PONAReportGenerator(QObject):
             }
             
             # 打印表格结构，帮助调试
-            logger.info("报告签发信息表格结构分析:")
-            for i, row in enumerate(table.rows):
-                row_cells = []
-                for j, cell in enumerate(row.cells):
-                    row_cells.append(f"[{j}]{cell.text}")
-                logger.info(f"行 {i}: {' | '.join(row_cells)}")
+            # logger.info("报告签发信息表格结构分析:")
+            # for i, row in enumerate(table.rows):
+            #     row_cells = []
+            #     for j, cell in enumerate(row.cells):
+            #         row_cells.append(f"[{j}]{cell.text}")
+            #     logger.info(f"行 {i}: {' | '.join(row_cells)}")
 
             # 记录要填充的签发信息
             logger.info("准备填充的签发信息:")
@@ -1397,12 +1397,12 @@ class PONAReportGenerator(QObject):
         """
         try:
             # 打印表格结构，帮助调试
-            logger.info("基本信息表格结构分析:")
-            for i, row in enumerate(table.rows):
-                row_cells = []
-                for j, cell in enumerate(row.cells):
-                    row_cells.append(f"[{j}]{cell.text}")
-                logger.info(f"行 {i}: {' | '.join(row_cells)}")
+            # logger.info("基本信息表格结构分析:")
+            # for i, row in enumerate(table.rows):
+            #     row_cells = []
+            #     for j, cell in enumerate(row.cells):
+            #         row_cells.append(f"[{j}]{cell.text}")
+            #     logger.info(f"行 {i}: {' | '.join(row_cells)}")
 
             # 根据表格结构定位单元格位置
             cell_positions = {}
@@ -1998,7 +1998,7 @@ class PONAReportGenerator(QObject):
                 return None
 
             # 打印可用的列名以便调试
-            logger.info(f"可用的列名: {list(self.analysis_results.columns)}")
+            # logger.info(f"可用的列名: {list(self.analysis_results.columns)}")
 
             # 智能检测列名
             retention_time_col = None

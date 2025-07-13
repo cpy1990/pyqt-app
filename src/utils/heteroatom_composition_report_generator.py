@@ -311,10 +311,10 @@ class HeteroatomCompositionReportGenerator(BaseReportGenerator):
                 return
 
             # 打印表格结构用于调试
-            logger.info(f"碳数表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"碳数表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
 
             # 计算基于物质类别（二级分类）的碳数分布统计
             carbon_distribution_stats = self._calculate_carbon_distribution_by_secondary_category()
@@ -824,10 +824,10 @@ class HeteroatomCompositionReportGenerator(BaseReportGenerator):
             logger.info(f"字段映射: {field_mapping}")
             
             # 打印表格结构用于调试
-            logger.info(f"表格行数: {len(table.rows)}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"表格行数: {len(table.rows)}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
             
             # 遍历表格，根据内容填充数据
             filled_count = 0
@@ -1117,12 +1117,12 @@ class HeteroatomCompositionReportGenerator(BaseReportGenerator):
                 logger.debug(f"C{carbon_num} {secondary_category} -> {table_category}: +{mass_percent:.4f}%")
 
             logger.info(f"计算完成，共有 {len(carbon_stats)} 个碳数的分布数据")
-            for carbon_num, data in carbon_stats.items():
-                total_for_carbon = sum(data.values())
-                logger.info(f"  C{carbon_num}: 总计 {total_for_carbon:.2f}%")
-                for category, value in data.items():
-                    if value > 0:
-                        logger.info(f"    {category}: {value:.2f}%")
+            # for carbon_num, data in carbon_stats.items():
+            #     total_for_carbon = sum(data.values())
+            #     logger.info(f"  C{carbon_num}: 总计 {total_for_carbon:.2f}%")
+            #     for category, value in data.items():
+            #         if value > 0:
+            #             logger.info(f"    {category}: {value:.2f}%")
 
             return carbon_stats
         except Exception as e:

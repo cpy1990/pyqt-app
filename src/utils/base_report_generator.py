@@ -44,7 +44,7 @@ class BaseReportGenerator(QObject):
     def set_current_sample_id(self, sample_id):
         """设置当前样品ID"""
         self.current_sample_id = sample_id
-        logger.info(f"设置当前样品ID: {sample_id}")
+        # logger.info(f"设置当前样品ID: {sample_id}")
 
     def set_analysis_data(self, analysis_results, standard_library_data=None):
         """设置分析数据"""
@@ -834,10 +834,10 @@ class BaseReportGenerator(QObject):
             }
             
             # 打印表格结构用于调试
-            logger.info(f"物性表格行数: {len(table.rows)}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"物性表格行数: {len(table.rows)}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
             
             # 遍历表格，根据内容填充数据
             filled_count = 0
@@ -1311,8 +1311,8 @@ class BaseReportGenerator(QObject):
                 carbon_stats[carbon_num][pona_category] += mass_percent
 
             logger.info(f"计算完成，共有 {len(carbon_stats)} 个碳数的分布数据")
-            for carbon_num, data in carbon_stats.items():
-                logger.info(f"  C{carbon_num}: {data}")
+            # for carbon_num, data in carbon_stats.items():
+            #     logger.info(f"  C{carbon_num}: {data}")
 
             return carbon_stats
         except Exception as e:

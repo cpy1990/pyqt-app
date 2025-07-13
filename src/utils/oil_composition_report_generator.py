@@ -254,10 +254,10 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                 return
 
             # 打印表格结构用于调试
-            logger.info(f"碳数表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"碳数表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
 
             # 计算基于物质类别（二级分类）的碳数分布统计
             carbon_distribution_stats = self._calculate_carbon_distribution_by_secondary_category()
@@ -352,7 +352,7 @@ class OilCompositionReportGenerator(BaseReportGenerator):
                     run = new_row.cells[7].paragraphs[0].add_run(f"{total_percent:.2f}")
                     run.font.size = Pt(10)
                 
-                logger.info(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
+                logger.debug(f"✅ 添加C{carbon_num}行: {[cell.text for cell in new_row.cells]}")
             
             # 添加总计行（不添加#Int行），使用10号字体
             total_row = table.add_row()
@@ -751,10 +751,10 @@ class OilCompositionReportGenerator(BaseReportGenerator):
             logger.info(f"字段映射: {field_mapping}")
             
             # 打印表格结构用于调试
-            logger.info(f"表格行数: {len(table.rows)}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"表格行数: {len(table.rows)}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
             
             # 遍历表格，根据内容填充数据
             filled_count = 0

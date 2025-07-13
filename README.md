@@ -8,6 +8,7 @@ A standard library management application built with PyQt5.
 - View and manage standard libraries
 - Download libraries to local system
 - Persistent data storage between sessions
+- **PDF Report Generation**: Generate reports in DOCX and PDF formats with intelligent conversion methods
 
 ## Development Setup
 
@@ -20,6 +21,52 @@ A standard library management application built with PyQt5.
    ```bash
    python run.py
    ```
+
+## PDF Conversion Requirements
+
+The application supports generating PDF reports from DOCX files with intelligent conversion methods based on your operating system:
+
+### Windows
+- **Primary**: Microsoft Office (Word) - Best format preservation
+- **Fallback**: LibreOffice
+- **Last resort**: pypandoc
+
+### macOS/Linux
+- **Primary**: LibreOffice - Best format preservation
+- **Fallback**: pypandoc
+
+### Installation Guide
+
+#### For Windows Users
+1. **Microsoft Office** (Recommended): Install Microsoft Office/Word for best results
+2. **LibreOffice** (Alternative): Download from [LibreOffice.org](https://www.libreoffice.org/)
+
+#### For macOS Users
+1. **LibreOffice** (Recommended): Install via Homebrew or download from [LibreOffice.org](https://www.libreoffice.org/)
+   ```bash
+   brew install --cask libreoffice
+   ```
+2. **pypandoc** (Fallback): Requires LaTeX engine installation
+
+#### For Linux Users
+1. **LibreOffice** (Recommended): Install via package manager
+   ```bash
+   # Ubuntu/Debian
+   sudo apt-get install libreoffice
+   
+   # CentOS/RHEL
+   sudo yum install libreoffice
+   ```
+2. **pypandoc** (Fallback): Install pandoc and LaTeX
+   ```bash
+   sudo apt-get install pandoc texlive
+   ```
+
+### Testing PDF Conversion
+Run the test script to check available conversion methods:
+```bash
+python test_os_specific_conversion.py
+```
 
 ## Building the Application
 

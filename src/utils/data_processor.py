@@ -292,7 +292,7 @@ class PONADataProcessor(QObject):
 
             # 记录匹配信息
             if matched:
-                logger.info(f"行{idx + 1}匹配成功: {match_info}")
+                logger.debug(f"行{idx + 1}匹配成功: {match_info}")
             else:
                 logger.debug(f"行{idx + 1}未找到匹配: 匹配结果='{match_result}', 参考峰='{row.get('参考峰 (正烷烃)', '')}'")
 

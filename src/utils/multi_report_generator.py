@@ -288,7 +288,7 @@ class MultiReportGenerator(QObject):
         
         return summary
 
-    def generate_selected_reports(self, results_table, library_file_path, selected_report_types, base_output_path=None):
+    def generate_selected_reports(self, results_table, library_file_path, selected_report_types, selected_formats, base_output_path=None):
         """
         生成用户选择的特定类型报告
         
@@ -296,6 +296,7 @@ class MultiReportGenerator(QObject):
             results_table: QTableWidget对象，包含分析结果
             library_file_path (str): 标准库文件路径
             selected_report_types (list): 用户选择的报告类型列表 ['single', 'composition', 'ratio', 'heteroatom_composition']
+            selected_formats (list): 用户选择的格式列表 ['docx', 'pdf']
             base_output_path (str, optional): 基础输出路径，如果为None则使用默认的用户数据路径
             
         Returns:
@@ -306,7 +307,7 @@ class MultiReportGenerator(QObject):
                 self.error_occurred.emit("未选择任何报告类型")
                 return None
                 
-            print(f"📤 发射进度信号: 0% - 报告生成中...")  # 调试信息
+            logger.debug(f"📤 发射进度信号: 0% - 报告生成中...")  # 调试信息
             self.progress_updated.emit(0, "报告生成中...")
 
             # 如果没有指定基础输出路径，使用默认的用户数据路径的reports文件夹
@@ -327,7 +328,7 @@ class MultiReportGenerator(QObject):
                 
                 # 连接协调器的进度信号
                 def forward_progress(percentage, message):
-                    print(f"📤 协调器发射进度信号: {percentage}% - 报告生成中...")  # 调试信息
+                    logger.debug(f"📤 协调器发射进度信号: {percentage}% - 报告生成中...")  # 调试信息
                     self.progress_updated.emit(percentage, "报告生成中...")
                 
                 self.coordinator.progress_updated.connect(forward_progress)
@@ -336,7 +337,7 @@ class MultiReportGenerator(QObject):
                 # 数据处理阶段细化进度
                 for process_step in [("加载数据", 5), ("处理标准库", 10), ("匹配化合物", 15), ("计算属性", 20)]:
                     step_name, step_progress = process_step
-                    print(f"📤 发射进度信号: {step_progress}% - 报告生成中... (新架构-{step_name})")  # 调试信息
+                    logger.debug(f"📤 发射进度信号: {step_progress}% - 报告生成中... (新架构-{step_name})")  # 调试信息
                     self.progress_updated.emit(step_progress, "报告生成中...")
                     from PyQt5.QtWidgets import QApplication
                     QApplication.processEvents()
@@ -345,7 +346,7 @@ class MultiReportGenerator(QObject):
                     raise ValueError("数据处理失败")
                 
                 # 第二步：生成选定的报告
-                generated_reports = self._generate_selected_reports_with_coordinator(selected_report_types, base_output_path)
+                generated_reports = self._generate_selected_reports_with_coordinator(selected_report_types, selected_formats, base_output_path)
                 
                 if generated_reports:
                     self.progress_updated.emit(100, "报告生成中...")
@@ -372,7 +373,7 @@ class MultiReportGenerator(QObject):
                 ]
                 
                 for step_idx, (step_name, step_progress) in enumerate(data_steps):
-                    print(f"📤 发射进度信号: {step_progress}% - 报告生成中... (旧架构-{step_name})")  # 调试信息
+                    logger.debug(f"📤 发射进度信号: {step_progress}% - 报告生成中... (旧架构-{step_name})")  # 调试信息
                     self.progress_updated.emit(step_progress, "报告生成中...")
                     from PyQt5.QtWidgets import QApplication
                     QApplication.processEvents()
@@ -404,7 +405,7 @@ class MultiReportGenerator(QObject):
                 )
 
                 # 第二步：根据选择生成对应的报告
-                generated_reports = self._generate_selected_reports_legacy(selected_report_types, base_output_path)
+                generated_reports = self._generate_selected_reports_legacy(selected_report_types, selected_formats, base_output_path)
                 
                 # 完成
                 self.progress_updated.emit(100, "报告生成中...")
@@ -427,7 +428,7 @@ class MultiReportGenerator(QObject):
             self.error_occurred.emit(error_msg)
             return None
 
-    def _generate_selected_reports_with_coordinator(self, selected_report_types, base_output_path):
+    def _generate_selected_reports_with_coordinator(self, selected_report_types, selected_formats, base_output_path):
         """使用协调器生成选定的报告"""
         generated_reports = []
         
@@ -463,7 +464,7 @@ class MultiReportGenerator(QObject):
                     
                     for stage_idx, stage in enumerate(stages):
                         stage_progress = int(start_progress + stage_idx * stage_step)
-                        print(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (新架构-{stage})")  # 调试信息
+                        logger.debug(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (新架构-{stage})")  # 调试信息
                         self.progress_updated.emit(stage_progress, "报告生成中...")
                         
                         # 添加小延迟模拟处理过程
@@ -474,20 +475,22 @@ class MultiReportGenerator(QObject):
                         # 在开始阶段后生成报告
                         if stage_idx == 1:  # 在"生成内容"阶段执行实际生成
                             # 生成输出路径
-                            output_path = f"{base_output_path}_{report_names[report_type]}.docx"
+                            docx_path = f"{base_output_path}_{report_names[report_type]}.docx"
                             
                             # 调用对应的生成方法
-                            success = report_methods[report_type](output_path)
+                            success = report_methods[report_type](docx_path)
                             
-                            if success and os.path.exists(output_path):
-                                generated_reports.append(output_path)
-                                logger.info(f"{report_names[report_type]}生成成功: {output_path}")
+                            if success and os.path.exists(docx_path):
+                                # 根据用户选择的格式处理文件
+                                final_reports = self._process_report_formats(docx_path, selected_formats)
+                                generated_reports.extend(final_reports)
+                                logger.info(f"{report_names[report_type]}生成成功: {final_reports}")
                             else:
                                 logger.error(f"{report_names[report_type]}生成失败")
                                 break
                     
                     # 最终完成进度
-                    print(f"📤 发射进度信号: {end_progress}% - 报告生成中... (新架构-完成)")  # 调试信息
+                    logger.debug(f"📤 发射进度信号: {end_progress}% - 报告生成中... (新架构-完成)")  # 调试信息
                     self.progress_updated.emit(end_progress, "报告生成中...")
                     
                 except Exception as e:
@@ -495,7 +498,105 @@ class MultiReportGenerator(QObject):
         
         return generated_reports
 
-    def _generate_selected_reports_legacy(self, selected_report_types, base_output_path):
+    def _process_report_formats(self, docx_path, selected_formats):
+        """
+        根据用户选择的格式处理报告文件
+        
+        Args:
+            docx_path (str): 生成的 docx 文件路径
+            selected_formats (list): 用户选择的格式列表 ['docx', 'pdf']
+            
+        Returns:
+            list: 最终保留的报告文件路径列表
+        """
+        final_reports = []
+        
+        # 如果用户选择了 DOCX 格式
+        if 'docx' in selected_formats:
+            final_reports.append(docx_path)
+        
+        # 如果用户选择了 PDF 格式
+        if 'pdf' in selected_formats:
+            try:
+                from utils.pdf_converter import convert_docx_to_pdf, check_conversion_capabilities
+                
+                # 检查转换能力
+                capabilities = check_conversion_capabilities()
+                available_methods = [method for method, available in capabilities.items() if available]
+                
+                if not available_methods:
+                    error_msg = ("没有可用的PDF转换工具。\n\n"
+                                "请安装以下工具之一：\n"
+                                "1. LibreOffice（推荐）: https://www.libreoffice.org/download/\n"
+                                "2. LaTeX引擎（如MiKTeX、TeX Live）用于pypandoc\n\n"
+                                "详细安装指南请参考 README.md 文件中的 PDF Conversion Requirements 部分。")
+                    logger.error(error_msg)
+                    if 'docx' not in selected_formats:
+                        self.error_occurred.emit(error_msg)
+                        return []
+                    else:
+                        # 如果用户同时选择了DOCX，则只保留DOCX文件
+                        logger.warning("PDF转换失败，但保留DOCX文件")
+                        return final_reports
+                
+                logger.info(f"可用的转换方法: {', '.join(available_methods)}")
+                
+                # 转换为 PDF
+                pdf_path = convert_docx_to_pdf(docx_path)
+                
+                if pdf_path and os.path.exists(pdf_path):
+                    final_reports.append(pdf_path)
+                    logger.info(f"成功转换为 PDF: {pdf_path}")
+                else:
+                    error_msg = (f"PDF转换失败: {docx_path}\n\n"
+                                "可能的原因：\n"
+                                "1. 缺少LaTeX引擎（pdflatex、xelatex或lualatex）\n"
+                                "2. LibreOffice未正确安装或配置\n"
+                                "3. 文档格式不支持\n\n"
+                                "建议解决方案：\n"
+                                "- 安装LibreOffice: https://www.libreoffice.org/download/\n"
+                                "- 或安装LaTeX引擎（如MiKTeX、TeX Live）\n"
+                                "- 详细说明请参考 README.md 文件中的 PDF Conversion Requirements 部分")
+                    logger.error(error_msg)
+                    # 如果转换失败，但用户只选择了 PDF，显示错误信息
+                    if 'docx' not in selected_formats:
+                        self.error_occurred.emit(error_msg)
+                        return []
+                    else:
+                        # 如果用户同时选择了DOCX，则只保留DOCX文件
+                        logger.warning("PDF转换失败，但保留DOCX文件")
+                        
+            except Exception as e:
+                error_msg = (f"PDF转换过程中发生错误: {str(e)}\n\n"
+                            "这通常是由于缺少必要的转换工具导致的。\n\n"
+                            "请确保已安装以下工具之一：\n"
+                            "1. LibreOffice（推荐）\n"
+                            "2. LaTeX引擎（pdflatex、xelatex或lualatex）\n\n"
+                            "详细安装指南请参考 README.md 文件中的 PDF Conversion Requirements 部分。")
+                logger.error(error_msg)
+                # 如果转换失败，但用户只选择了 PDF，显示错误信息
+                if 'docx' not in selected_formats:
+                    self.error_occurred.emit(error_msg)
+                    return []
+                else:
+                    # 如果用户同时选择了DOCX，则只保留DOCX文件
+                    logger.warning("PDF转换失败，但保留DOCX文件")
+        
+        # 如果用户只选择了 PDF 格式，并且转换成功，删除 DOCX 文件
+        if 'pdf' in selected_formats and 'docx' not in selected_formats:
+            # 只有在PDF转换成功的情况下才删除DOCX文件
+            pdf_generated = any(path.endswith('.pdf') for path in final_reports)
+            if pdf_generated:
+                try:
+                    if os.path.exists(docx_path):
+                        os.remove(docx_path)
+                        logger.info(f"已删除临时 DOCX 文件: {docx_path}")
+                except Exception as e:
+                    logger.warning(f"删除临时 DOCX 文件失败: {str(e)}")
+        
+        return final_reports
+
+    def _generate_selected_reports_legacy(self, selected_report_types, selected_formats, base_output_path):
         """使用旧架构生成选定的报告"""
         generated_reports = []
         
@@ -528,7 +629,7 @@ class MultiReportGenerator(QObject):
                     def on_generator_progress(percentage, message):
                         # 将生成器内部进度映射到当前报告的进度范围
                         mapped_progress = int(start_progress + (percentage / 100) * (end_progress - start_progress))
-                        print(f"📤 发射进度信号: {mapped_progress}% - 报告生成中... (旧架构-内部{percentage}%)")  # 调试信息
+                        logger.debug(f"📤 发射进度信号: {mapped_progress}% - 报告生成中... (旧架构-内部{percentage}%)")  # 调试信息
                         self.progress_updated.emit(mapped_progress, "报告生成中...")
                     
                     # 连接生成器的进度信号
@@ -538,7 +639,7 @@ class MultiReportGenerator(QObject):
                     # 模拟细化进度
                     for stage_idx, stage in enumerate(stages):
                         stage_progress = int(start_progress + stage_idx * stage_step)
-                        print(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (旧架构-{stage})")  # 调试信息
+                        logger.debug(f"📤 发射进度信号: {stage_progress}% - 报告生成中... (旧架构-{stage})")  # 调试信息
                         self.progress_updated.emit(stage_progress, "报告生成中...")
                         
                         # 添加小延迟模拟处理过程
@@ -549,19 +650,21 @@ class MultiReportGenerator(QObject):
                         # 在第2阶段执行实际生成
                         if stage_idx == 1:  # 在"生成表格"阶段执行实际生成
                             # 生成输出路径
-                            output_path = f"{base_output_path}_{report_name}.docx"
+                            docx_path = f"{base_output_path}_{report_name}.docx"
                             
                             # 生成报告
                             if report_type == 'single':
                                 # 单体分析报告特殊处理
-                                result_path = generator.generate_word_report(output_path, emit_signal=False)
+                                result_path = generator.generate_word_report(docx_path, emit_signal=False)
                             else:
                                 # 其他报告
-                                result_path = generator.generate_word_report(output_path)
+                                result_path = generator.generate_word_report(docx_path)
                             
                             if result_path and os.path.exists(result_path):
-                                generated_reports.append(result_path)
-                                logger.info(f"{report_name}生成成功: {result_path}")
+                                # 根据用户选择的格式处理文件
+                                final_reports = self._process_report_formats(result_path, selected_formats)
+                                generated_reports.extend(final_reports)
+                                logger.info(f"{report_name}生成成功: {final_reports}")
                             else:
                                 logger.error(f"{report_name}生成失败")
                                 break

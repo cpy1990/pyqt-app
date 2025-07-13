@@ -2265,11 +2265,12 @@ class ReportSelectionDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.selected_reports = []
+        self.format_checkboxes = {}
         self.init_ui()
         
     def init_ui(self):
         self.setWindowTitle("选择报告类型")
-        self.setFixedSize(450, 380)
+        self.setFixedSize(450, 500)  # 增加高度以容纳格式选择
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         
         # 主布局
@@ -2368,6 +2369,64 @@ class ReportSelectionDialog(QDialog):
         
         layout.addLayout(button_layout)
         
+        # 添加格式选择区域
+        format_title = QLabel("选择报告格式：")
+        format_title.setStyleSheet("""
+            QLabel {
+                font-size: 16px;
+                font-weight: bold;
+                color: #333333;
+                margin-top: 10px;
+                margin-bottom: 10px;
+            }
+        """)
+        layout.addWidget(format_title)
+        
+        # 格式选择容器
+        format_container = QWidget()
+        format_layout = QHBoxLayout(format_container)
+        format_layout.setContentsMargins(0, 0, 0, 0)
+        format_layout.setSpacing(20)
+        
+        # DOCX格式选择
+        self.docx_checkbox = QCheckBox("DOCX格式")
+        self.docx_checkbox.setChecked(True)  # 默认选中
+        self.docx_checkbox.setStyleSheet("""
+            QCheckBox {
+                font-size: 14px;
+                color: #333333;
+                padding: 8px 5px;
+                min-height: 20px;
+                spacing: 8px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+            }
+        """)
+        
+        # PDF格式选择
+        self.pdf_checkbox = QCheckBox("PDF格式")
+        self.pdf_checkbox.setStyleSheet("""
+            QCheckBox {
+                font-size: 14px;
+                color: #333333;
+                padding: 8px 5px;
+                min-height: 20px;
+                spacing: 8px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+            }
+        """)
+        
+        format_layout.addWidget(self.docx_checkbox)
+        format_layout.addWidget(self.pdf_checkbox)
+        format_layout.addStretch()
+        
+        layout.addWidget(format_container)
+        
         # 确认和取消按钮
         dialog_buttons = QHBoxLayout()
         
@@ -2430,6 +2489,10 @@ class ReportSelectionDialog(QDialog):
         for checkbox in self.checkboxes.values():
             checkbox.stateChanged.connect(self.update_ok_button)
         
+        # 监听格式复选框变化
+        self.docx_checkbox.stateChanged.connect(self.update_ok_button)
+        self.pdf_checkbox.stateChanged.connect(self.update_ok_button)
+        
         # 初始状态
         self.update_ok_button()
         
@@ -2445,8 +2508,9 @@ class ReportSelectionDialog(QDialog):
     
     def update_ok_button(self):
         """根据选择状态更新确定按钮"""
-        has_selection = any(checkbox.isChecked() for checkbox in self.checkboxes.values())
-        self.ok_btn.setEnabled(has_selection)
+        has_report_selection = any(checkbox.isChecked() for checkbox in self.checkboxes.values())
+        has_format_selection = self.docx_checkbox.isChecked() or self.pdf_checkbox.isChecked()
+        self.ok_btn.setEnabled(has_report_selection and has_format_selection)
     
     def get_selected_reports(self):
         """获取选中的报告类型"""
@@ -2455,3 +2519,12 @@ class ReportSelectionDialog(QDialog):
             if checkbox.isChecked():
                 selected.append(key)
         return selected
+    
+    def get_selected_formats(self):
+        """获取选中的格式类型"""
+        formats = []
+        if self.docx_checkbox.isChecked():
+            formats.append('docx')
+        if self.pdf_checkbox.isChecked():
+            formats.append('pdf')
+        return formats

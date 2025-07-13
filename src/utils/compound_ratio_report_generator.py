@@ -520,10 +520,10 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             logger.info(f"字段映射: {field_mapping}")
             
             # 打印表格结构用于调试
-            logger.info(f"表格行数: {len(table.rows)}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"表格行数: {len(table.rows)}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
             
             # 遍历表格，根据内容填充数据
             filled_count = 0
@@ -1228,10 +1228,10 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             logger.info(f"计算得到的详细总计统计: {total_stats}")
             
             # 打印表格结构用于调试
-            logger.info(f"PONA碳数分布表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"PONA碳数分布表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
 
             # 检查表格是否需要动态添加行
             if len(table.rows) < 5:  # 表头+数据行+总计至少需要几行
@@ -1537,8 +1537,8 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 carbon_stats[carbon_num][detailed_category] += mass_percent
 
             logger.info(f"详细分类计算完成，共有 {len(carbon_stats)} 个碳数的分布数据")
-            for carbon_num, data in carbon_stats.items():
-                logger.info(f"  C{carbon_num}: {data}")
+            # for carbon_num, data in carbon_stats.items():
+            #     logger.info(f"  C{carbon_num}: {data}")
 
             return carbon_stats
         except Exception as e:
@@ -2088,10 +2088,10 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             logger.info(f"计算得到的杂原子族类总计统计: {total_stats}")
             
             # 打印表格结构用于调试
-            logger.info(f"杂原子族类碳数分布表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
-            for i, row in enumerate(table.rows):
-                row_text = [cell.text.strip() for cell in row.cells]
-                logger.info(f"第{i+1}行: {row_text}")
+            # logger.info(f"杂原子族类碳数分布表格行数: {len(table.rows)}, 列数: {len(table.columns) if table.rows else 0}")
+            # for i, row in enumerate(table.rows):
+            #     row_text = [cell.text.strip() for cell in row.cells]
+            #     logger.info(f"第{i+1}行: {row_text}")
 
             # 检查表格是否需要动态添加行
             if len(table.rows) < 5:  # 表头+数据行+总计至少需要几行
@@ -2191,8 +2191,8 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                 carbon_stats[carbon_num][target_category] += mass_percent
 
             logger.info(f"杂原子族类碳数分布计算完成，共有 {len(carbon_stats)} 个碳数的分布数据")
-            for carbon_num, data in carbon_stats.items():
-                logger.info(f"  C{carbon_num}: {data}")
+            # for carbon_num, data in carbon_stats.items():
+            #     logger.info(f"  C{carbon_num}: {data}")
 
             return carbon_stats
         except Exception as e:
