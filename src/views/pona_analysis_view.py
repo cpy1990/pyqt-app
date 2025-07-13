@@ -1,22 +1,23 @@
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
-                             QComboBox, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
-                             QDesktopWidget, QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QMessageBox,
-                             QDialog, QInputDialog, QProgressBar, QRadioButton, QButtonGroup, QFileDialog,
-                             QMainWindow, QStackedWidget, QSplitter, QScrollArea)
+import logging
+import math
+import os
+
+import pandas as pd
+from PyQt5.QtCore import QFile
 from PyQt5.QtCore import Qt, QPoint, pyqtSignal, QTimer, QRect, QSize
 from PyQt5.QtGui import QMovie, QPainter, QPen, QColor, QPixmap, QBrush, QFont
-from PyQt5.QtCore import QFile
-from models.sample_data import SampleData
+from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
+                             QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QApplication,
+                             QTableWidget, QTableWidgetItem, QSizePolicy, QMessageBox,
+                             QDialog, QInputDialog, QProgressBar)
 from models.reference_library import ReferenceLibrary
+from models.sample_data import SampleData
 from utils.data_manager import DataManager
 from utils.logger import get_logger  # 添加logger导入
 from utils.resource_manager import get_resource_path
-import pandas as pd
-import os
-import math
-import sys
 
 logger = get_logger(__name__)  # 创建logger实例
+logger.setLevel(logging.DEBUG)
 
 
 class CustomDropdown(QWidget):
@@ -3749,27 +3750,51 @@ class PONAResultDialog(QDialog):
         """Update the retention index for a row using reference data from the standard library"""
         df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
 
-        # Get retention time column index（从第1列开始，因为第0列是序号）
-        retention_time_col = 2  # 默认第2列（考虑序号列偏移）
+        # Get adjusted retention time column index（从第1列开始，因为第0列是序号）
+        adjusted_retention_time_col = None
         for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
-            if "保留时间" in header:
-                retention_time_col = i
+            if "调整保留时间" in header:
+                adjusted_retention_time_col = i
                 break
+
+        # If we can't find adjusted retention time column, show error
+        if adjusted_retention_time_col is None:
+            from PyQt5.QtWidgets import QMessageBox
+            QMessageBox.critical(self, "错误", "找不到'调整保留时间'列，无法计算保留指数！")
+            return
+
+        # Get original retention time column index for threshold comparison
+        original_retention_time_col = None
+        for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
+            header = self.results_table.horizontalHeaderItem(i).text()
+            if "保留时间" in header and "调整" not in header:
+                original_retention_time_col = i
+                break
+
+        # If we can't find original retention time column, show error
+        if original_retention_time_col is None:
+            from PyQt5.QtWidgets import QMessageBox
+            QMessageBox.critical(self, "错误", "找不到'保留时间'列，无法判断计算公式！")
+            return
 
         # Get the retention index cell
         retention_index_cell = self.results_table.item(row, retention_index_col)
 
-        # Get retention time
-        rt_cell = self.results_table.item(row, retention_time_col)
+        # Get adjusted retention time
+        adjusted_rt_cell = self.results_table.item(row, adjusted_retention_time_col)
+        
+        # Get original retention time
+        original_rt_cell = self.results_table.item(row, original_retention_time_col)
 
         # Check if we have valid cells
-        if not (retention_index_cell and rt_cell):
+        if not (retention_index_cell and adjusted_rt_cell and original_rt_cell):
             return
 
-        # Try to get the retention time
+        # Try to get the retention times
         try:
-            retention_time = float(rt_cell.text())
+            adjusted_retention_time = float(adjusted_rt_cell.text())
+            original_retention_time = float(original_rt_cell.text())
 
             # Find the bracketing reference points from the library
             lower_ref = None
@@ -3778,38 +3803,39 @@ class PONAResultDialog(QDialog):
             # Sort reference data by retention time to ensure correct ordering
             sorted_ref_data = sorted(reference_data, key=lambda x: x[1])
 
-            # Find n-alkanes that bracket the retention time
+            # Find n-alkanes that bracket the adjusted retention time
             for i in range(len(sorted_ref_data) - 1):
-                if sorted_ref_data[i][1] <= retention_time <= sorted_ref_data[i + 1][1]:
+                if sorted_ref_data[i][1] <= adjusted_retention_time <= sorted_ref_data[i + 1][1]:
                     lower_ref = sorted_ref_data[i]
                     upper_ref = sorted_ref_data[i + 1]
                     break
 
             # If we couldn't find bracketing points, use the closest pair
             if lower_ref is None or upper_ref is None:
-                if retention_time < sorted_ref_data[0][1]:
-                    # If retention time is before first reference point
+                if adjusted_retention_time < sorted_ref_data[0][1]:
+                    # If adjusted retention time is before first reference point
                     # Use the first two reference points
                     lower_ref = sorted_ref_data[0]
                     upper_ref = sorted_ref_data[1]
                 else:
-                    # If retention time is after last reference point
+                    # If adjusted retention time is after last reference point
                     # Use the last two reference points
                     lower_ref = sorted_ref_data[-2]
                     upper_ref = sorted_ref_data[-1]
 
             # Calculate retention index using the appropriate formula
-            if retention_time <= 20.0:
+            # Use original retention time for threshold comparison
+            if original_retention_time <= 20.0:
                 # Debug print
                 logger.debug(
-                    f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
+                    f"Row {row + 1}: Original RT={original_retention_time}, Adjusted RT={adjusted_retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
 
                 # Calculate retention index using Kovats formula with logarithms
                 # Make sure n is the carbon number of the lower reference
                 n = lower_ref[0]
 
-                # Calculate the logarithms
-                log_t_x = math.log10(retention_time)
+                # Calculate the logarithms using adjusted retention time
+                log_t_x = math.log10(adjusted_retention_time)
                 log_t_n = math.log10(lower_ref[1])
                 log_t_n_plus_1 = math.log10(upper_ref[1])
 
@@ -3821,10 +3847,10 @@ class PONAResultDialog(QDialog):
                     f"Calculation: 100 * ({n} + ({log_t_x} - {log_t_n}) / ({log_t_n_plus_1} - {log_t_n})) = {retention_index}")
             else:
                 # Linear formula (direct retention times)
-                logger.debug(
-                    f"Row {row + 1}: RT={retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
                 n = lower_ref[0]
-                t_x = retention_time
+                logger.debug(
+                    f"Row {row + 1}: Original RT={original_retention_time}, Adjusted RT={adjusted_retention_time}, Lower Ref: C{lower_ref[0]} at {lower_ref[1]}, Upper Ref: C{upper_ref[0]} at {upper_ref[1]}")
+                t_x = adjusted_retention_time
                 t_n = lower_ref[1]
                 t_n_plus_1 = upper_ref[1]
 
@@ -3854,11 +3880,11 @@ class PONAResultDialog(QDialog):
         """Update the retention index based on carbon number and retention time"""
         df_columns_count = self.results_table.columnCount() - 6  # -6因为有6个额外列（包括序号列）
 
-        # Get retention time column index（从第1列开始，因为第0列是序号）
+        # Get original retention time column index（从第1列开始，因为第0列是序号）
         retention_time_col = 2  # 默认第2列（考虑序号列偏移）
         for i in range(1, df_columns_count + 1):  # 从1开始，因为0是序号列
             header = self.results_table.horizontalHeaderItem(i).text()
-            if "保留时间" in header:
+            if "保留时间" in header and "调整" not in header:
                 retention_time_col = i
                 break
 
@@ -3874,16 +3900,19 @@ class PONAResultDialog(QDialog):
         carbon_cell = self.results_table.item(row, carbon_col)
         retention_index_cell = self.results_table.item(row, retention_index_col)
 
-        # Get retention time (use adjusted if available, otherwise use original)
-        rt_cell = None
-        if adjusted_rt_col is not None:
-            rt_cell = self.results_table.item(row, adjusted_rt_col)
+        # Get original retention time for threshold comparison
+        original_rt_cell = self.results_table.item(row, retention_time_col)
 
-        if rt_cell is None or not rt_cell.text():
-            rt_cell = self.results_table.item(row, retention_time_col)
+        # Get retention time for calculation (use adjusted if available, otherwise use original)
+        calc_rt_cell = None
+        if adjusted_rt_col is not None:
+            calc_rt_cell = self.results_table.item(row, adjusted_rt_col)
+
+        if calc_rt_cell is None or not calc_rt_cell.text():
+            calc_rt_cell = self.results_table.item(row, retention_time_col)
 
         # Check if we have valid cells
-        if not (carbon_cell and retention_index_cell and rt_cell):
+        if not (carbon_cell and retention_index_cell and calc_rt_cell and original_rt_cell):
             return
 
         carbon_text = carbon_cell.text()
@@ -3891,9 +3920,10 @@ class PONAResultDialog(QDialog):
             retention_index_cell.setText("")
             return
 
-        # Try to get the retention time and carbon number
+        # Try to get the retention times and carbon number
         try:
-            retention_time = float(rt_cell.text())
+            calc_retention_time = float(calc_rt_cell.text())  # For calculation
+            original_retention_time = float(original_rt_cell.text())  # For threshold comparison
             carbon_number = int(carbon_text)
 
             # Collect all reference peaks with valid carbon numbers
@@ -3930,16 +3960,16 @@ class PONAResultDialog(QDialog):
             lower_ref = None
             upper_ref = None
 
-            # Find reference points that bracket the retention time
+            # Find reference points that bracket the calculation retention time
             for i in range(len(reference_data) - 1):
-                if reference_data[i][1] <= retention_time <= reference_data[i + 1][1]:
+                if reference_data[i][1] <= calc_retention_time <= reference_data[i + 1][1]:
                     lower_ref = reference_data[i]
                     upper_ref = reference_data[i + 1]
                     break
 
             # If we couldn't find bracketing points, use the first two or last two
             if lower_ref is None or upper_ref is None:
-                if retention_time < reference_data[0][1]:
+                if calc_retention_time < reference_data[0][1]:
                     lower_ref = reference_data[0]
                     upper_ref = reference_data[1]
                 else:
@@ -3947,11 +3977,12 @@ class PONAResultDialog(QDialog):
                     upper_ref = reference_data[-1]
 
             # Calculate retention index using the appropriate formula
-            if retention_time <= 20.0:
+            # Use original retention time for threshold comparison
+            if original_retention_time <= 20.0:
                 # Kovats formula with logarithms
                 n = lower_ref[0]
                 logger.debug(f"n: {n}")
-                log_t_x = math.log10(retention_time)
+                log_t_x = math.log10(calc_retention_time)
                 log_t_n = math.log10(lower_ref[1])
                 log_t_n_plus_1 = math.log10(upper_ref[1])
 
@@ -3959,7 +3990,7 @@ class PONAResultDialog(QDialog):
             else:
                 # Linear formula (direct retention times)
                 n = lower_ref[0]
-                t_x = retention_time
+                t_x = calc_retention_time
                 t_n = lower_ref[1]
                 t_n_plus_1 = upper_ref[1]
 
@@ -5694,21 +5725,40 @@ class PONAResultDialog(QDialog):
                     elif '参考保留指数' in col_str and '±' in col_str:
                         tol_index_col = col
                 
-                # 提取正构烷烃的参考数据
-                if rt_col and category_col and carbon_col_lib:
-                    for _, row in lib_df.iterrows():
-                        category = str(row[category_col]).strip()
-                        if '正构烷烃' in category:
-                            try:
-                                carbon_num = int(row[carbon_col_lib])
-                                rt_value = float(row[rt_col])
+                # 从当前结果表格中读取正构烷烃的参考数据
+                # 遍历结果表格，查找"参考峰(正烷烃）"列中标记为正烷烃的数据
+                for row in range(self.results_table.rowCount()):
+                    # 获取参考峰列的值
+                    ref_peak_cell = self.results_table.item(row, self.ref_peak_col)
+                    if ref_peak_cell and ref_peak_cell.text() and ref_peak_cell.text() != "请选择...":
+                        ref_peak_name = ref_peak_cell.text().strip()
+                        
+                        # 检查是否为正构烷烃并获取碳数
+                        if ref_peak_name in self.carbon_numbers:
+                            carbon_num = self.carbon_numbers[ref_peak_name]
+                            
+                            # 获取保留时间（使用调整后的保留时间）
+                            rt_value = None
+                            
+                            # 查找并使用调整后的保留时间
+                            for i in range(1, self.results_table.columnCount()):
+                                header = self.results_table.horizontalHeaderItem(i).text()
+                                if "调整保留时间" in header:
+                                    rt_cell = self.results_table.item(row, i)
+                                    if rt_cell and rt_cell.text():
+                                        try:
+                                            rt_value = float(rt_cell.text())
+                                            break
+                                        except (ValueError, TypeError):
+                                            continue
+                            
+                            # 如果成功获取了保留时间，添加到参考数据
+                            if rt_value is not None:
                                 self.reference_data.append((carbon_num, rt_value))
-                            except (ValueError, TypeError):
-                                continue
                 
                 # 按保留时间排序参考数据
                 self.reference_data.sort(key=lambda x: x[1])
-                
+
                 # 存储完整的库数据用于匹配
                 for _, row in lib_df.iterrows():
                     try:
