@@ -335,6 +335,13 @@ class PONAReportGenerator(QObject):
 
             # 为分析结果添加标准库字段
             enriched_data = self.analysis_results.copy()
+            
+            # 移除可能冲突的列，避免与标准库字段冲突
+            conflicting_columns = ['碳数（RI）', '碳数(RI)', '碳数 (RI)', '碳数 (RI)', '碳数RI']
+            for col in conflicting_columns:
+                if col in enriched_data.columns:
+                    enriched_data = enriched_data.drop(col, axis=1)
+                    logger.info(f"移除冲突列: {col}")
 
             # 需要从标准库添加的字段
             library_fields = {

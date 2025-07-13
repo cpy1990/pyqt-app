@@ -1442,7 +1442,7 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             area_column = self._find_column(['峰面积', 'Peak Area', '面积'])
             correction_factor_column = self._find_column(['质量校正因子', 'Mass Correction Factor', '校正因子'])
             secondary_category_column = self._find_column(['物质类别（二级分类）', '物质类别_二级', '二级分类'])
-            
+
             logger.info(f"找到的列: 碳数={carbon_column}, 面积={area_column}, 校正因子={correction_factor_column}, 二级分类={secondary_category_column}")
 
             if not all([carbon_column, area_column, secondary_category_column]):
@@ -1482,42 +1482,42 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
             for _, row in self.analysis_results.iterrows():
                 area = pd.to_numeric(row.get(area_column, 0), errors='coerce')
                 correction_factor = pd.to_numeric(row.get(correction_factor_column, 1), errors='coerce') if correction_factor_column else 1.0
-                
+
                 if pd.isna(area) or pd.isna(correction_factor):
                     masses.append(0.0)
                 else:
                     masses.append(area * correction_factor)
-            
+
             self.analysis_results['计算质量'] = masses
             total_mass = sum(masses) if masses else 1.0  # 总质量包括所有化合物（含排除的）
-            
+
             logger.info(f"总质量（包括所有化合物）: {total_mass}")
 
             # 按碳数和详细分类统计
             carbon_stats = {}
-            
+
             for _, row in self.analysis_results.iterrows():
                 carbon_num = row.get(carbon_column)
                 secondary_category = row.get(secondary_category_column)
                 mass = row.get('计算质量', 0.0)
-                
+
                 if pd.isna(carbon_num) or pd.isna(secondary_category) or mass <= 0:
                     continue
-                    
+
                 try:
                     carbon_num = int(float(carbon_num))
                 except (ValueError, TypeError):
                     continue
-                
+
                 # 映射二级分类到详细分类
                 secondary_cat_str = str(secondary_category).strip()
                 detailed_category = detailed_category_mapping.get(secondary_cat_str)
-                
+
                 # 如果没有映射关系（如"其他化合物"），跳过不统计
                 if detailed_category is None:
                     logger.info(f"跳过未映射的分类: '{secondary_cat_str}'，不纳入统计范围")
                     continue
-                
+
                 if carbon_num not in carbon_stats:
                     carbon_stats[carbon_num] = {
                         'nP': 0.0,                    # 正构烷烃
@@ -1531,7 +1531,7 @@ class CompoundRatioReportGenerator(BaseReportGenerator):
                         'polyaromatic': 0.0,          # 多环芳烃
                         'heteroatom': 0.0             # 杂原子类
                     }
-                
+
                 # 计算质量百分比
                 mass_percent = (mass / total_mass) * 100
                 carbon_stats[carbon_num][detailed_category] += mass_percent
