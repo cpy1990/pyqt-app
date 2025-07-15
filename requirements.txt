@@ -9,3 +9,10 @@ matplotlib>=3.0.0
 numpy>=1.18.0
 seaborn>=0.11.0
 pypandoc
+# PDF转换相关依赖
+reportlab>=3.5.0
+# Windows特定依赖
+pywin32>=227; sys_platform == "win32"
+# 可选PDF转换依赖
+docx2pdf; sys_platform == "win32"
+weasyprint

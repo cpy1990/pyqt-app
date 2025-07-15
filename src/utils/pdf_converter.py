@@ -45,16 +45,18 @@ def convert_docx_to_pdf(docx_path: str, pdf_path: Optional[str] = None) -> Optio
         system = platform.system()
         
         if system == 'Windows':
-            # Windows: 优先使用 Microsoft Office，备用 LibreOffice，最后 pypandoc
+            # Windows: 优先使用 Microsoft Office，然后嵌入式转换器，最后 LibreOffice 和 pypandoc
             conversion_methods = [
                 ("Microsoft Office", _try_microsoft_office_conversion),
+                ("嵌入式转换器", _try_embedded_converter),
                 ("LibreOffice", _try_libreoffice_conversion),
                 ("pypandoc", _try_pypandoc_conversion)
             ]
         else:
-            # macOS/Linux: 优先使用 LibreOffice，备用 pypandoc
+            # macOS/Linux: 优先使用 LibreOffice，然后嵌入式转换器，最后 pypandoc
             conversion_methods = [
                 ("LibreOffice", _try_libreoffice_conversion),
+                ("嵌入式转换器", _try_embedded_converter),
                 ("pypandoc", _try_pypandoc_conversion)
             ]
         
@@ -76,6 +78,573 @@ def convert_docx_to_pdf(docx_path: str, pdf_path: Optional[str] = None) -> Optio
     except Exception as e:
         logger.error(f"转换过程中发生意外错误: {str(e)}")
         return None
+
+def _find_word_executable() -> Optional[str]:
+    """
+    查找Microsoft Word可执行文件
+    使用多种方法定位Word安装路径，包括注册表查询
+    
+    Returns:
+        str: Word可执行文件路径，如果未找到则返回None
+    """
+    try:
+        # 方法1: 通过注册表查找Office安装路径
+        try:
+            import winreg
+            
+            # 查找Office安装路径的注册表项
+            registry_paths = [
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Office\ClickToRun\Configuration"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Office\16.0\Common\InstallRoot"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Office\15.0\Common\InstallRoot"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Office\14.0\Common\InstallRoot"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Office\ClickToRun\Configuration"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Office\16.0\Common\InstallRoot"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Office\15.0\Common\InstallRoot"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Office\14.0\Common\InstallRoot"),
+            ]
+            
+            for hkey, reg_path in registry_paths:
+                try:
+                    with winreg.OpenKey(hkey, reg_path) as key:
+                        if "ClickToRun" in reg_path:
+                            # Office 365/2019+ 使用 ClickToRun
+                            try:
+                                install_path = winreg.QueryValueEx(key, "InstallationPath")[0]
+                                word_path = os.path.join(install_path, "Office16", "WINWORD.EXE")
+                                if os.path.exists(word_path):
+                                    logger.info(f"Microsoft Office: 通过注册表找到 Word (ClickToRun): {word_path}")
+                                    return word_path
+                            except FileNotFoundError:
+                                pass
+                        else:
+                            # 传统Office安装
+                            try:
+                                install_path = winreg.QueryValueEx(key, "Path")[0]
+                                word_path = os.path.join(install_path, "WINWORD.EXE")
+                                if os.path.exists(word_path):
+                                    logger.info(f"Microsoft Office: 通过注册表找到 Word (传统安装): {word_path}")
+                                    return word_path
+                            except FileNotFoundError:
+                                pass
+                except (FileNotFoundError, OSError):
+                    continue
+                    
+        except ImportError:
+            logger.warning("Microsoft Office: 无法导入winreg模块，跳过注册表查找")
+        
+        # 方法2: 硬编码路径查找 (扩展版本)
+        office_paths = [
+            # Office 365 / 2019+ (ClickToRun)
+            'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
+            
+            # Office 2016 传统安装
+            'C:\\Program Files\\Microsoft Office\\Office16\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\Office16\\WINWORD.EXE',
+            
+            # Office 2013
+            'C:\\Program Files\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
+            'C:\\Program Files\\Microsoft Office\\Office15\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE',
+            
+            # Office 2010
+            'C:\\Program Files\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
+            'C:\\Program Files\\Microsoft Office\\Office14\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\Office14\\WINWORD.EXE',
+            
+            # Office 2007
+            'C:\\Program Files\\Microsoft Office\\Office12\\WINWORD.EXE',
+            'C:\\Program Files (x86)\\Microsoft Office\\Office12\\WINWORD.EXE',
+            
+            # 通用路径
+            'WINWORD.EXE',
+            'winword.exe'
+        ]
+        
+        for path in office_paths:
+            try:
+                if os.path.exists(path):
+                    logger.info(f"Microsoft Office: 找到 Word 可执行文件 {path}")
+                    return path
+            except:
+                continue
+        
+        # 方法3: 通过where命令查找
+        try:
+            result = subprocess.run(['where', 'WINWORD.EXE'], capture_output=True, text=True)
+            if result.returncode == 0:
+                word_path = result.stdout.strip().split('\n')[0]
+                if os.path.exists(word_path):
+                    logger.info(f"Microsoft Office: 通过where命令找到 Word: {word_path}")
+                    return word_path
+        except:
+            pass
+            
+        return None
+        
+    except Exception as e:
+        logger.warning(f"Microsoft Office: 查找Word可执行文件时出错 - {str(e)}")
+        return None
+
+
+def _create_and_execute_vbs_script(docx_path: str, pdf_path: str) -> bool:
+    """
+    创建并执行VBS脚本来转换文档
+    改进的VBS脚本具有更好的错误处理和路径处理
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        import tempfile
+        
+        # 转换为绝对路径并处理路径中的特殊字符
+        docx_path = os.path.abspath(docx_path)
+        pdf_path = os.path.abspath(pdf_path)
+        
+        # 创建改进的VBS脚本
+        vbs_script = '''
+Dim objWord, objDoc, objError
+Set objWord = Nothing
+Set objDoc = Nothing
+
+On Error Resume Next
+
+' 创建Word应用程序对象
+Set objWord = CreateObject("Word.Application")
+If Err.Number <> 0 Then
+    WScript.Echo "ERROR: 无法创建Word应用程序对象: " & Err.Description
+    WScript.Quit 1
+End If
+
+' 设置Word应用程序属性
+objWord.Visible = False
+objWord.DisplayAlerts = False
+
+' 打开文档
+Set objDoc = objWord.Documents.Open("''' + docx_path + '''")
+If Err.Number <> 0 Then
+    WScript.Echo "ERROR: 无法打开文档: " & Err.Description
+    objWord.Quit
+    WScript.Quit 1
+End If
+
+' 保存为PDF格式 (wdFormatPDF = 17)
+objDoc.SaveAs "''' + pdf_path + '''", 17
+If Err.Number <> 0 Then
+    WScript.Echo "ERROR: 无法保存为PDF: " & Err.Description
+    objDoc.Close False
+    objWord.Quit
+    WScript.Quit 1
+End If
+
+' 清理资源
+objDoc.Close False
+objWord.Quit
+Set objDoc = Nothing
+Set objWord = Nothing
+
+WScript.Echo "SUCCESS: 转换成功完成"
+WScript.Quit 0
+'''
+        
+        # 创建临时VBS文件
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.vbs', delete=False, encoding='utf-8') as f:
+            f.write(vbs_script)
+            vbs_file = f.name
+        
+        try:
+            # 执行VBS脚本
+            logger.info(f"Microsoft Office VBS: 开始转换 {docx_path} -> {pdf_path}")
+            
+            result = subprocess.run(['cscript', '//NoLogo', vbs_file], 
+                                  capture_output=True, text=True, timeout=120)
+            
+            # 分析输出
+            if result.returncode == 0:
+                if "SUCCESS" in result.stdout:
+                    if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+                        logger.info(f"Microsoft Office VBS: 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
+                        return True
+                    else:
+                        logger.warning("Microsoft Office VBS: 脚本报告成功但输出文件为空或不存在")
+                        return False
+                else:
+                    logger.warning(f"Microsoft Office VBS: 转换未确认成功 - {result.stdout}")
+                    return False
+            else:
+                error_msg = result.stdout.strip() if result.stdout else result.stderr.strip()
+                logger.warning(f"Microsoft Office VBS: 转换失败 - {error_msg}")
+                return False
+                
+        finally:
+            # 清理临时文件
+            try:
+                os.remove(vbs_file)
+            except:
+                pass
+                
+    except subprocess.TimeoutExpired:
+        logger.warning("Microsoft Office VBS: 转换超时")
+        return False
+    except Exception as e:
+        logger.warning(f"Microsoft Office VBS: 转换失败 - {str(e)}")
+        return False
+
+
+def _try_office_com_conversion(docx_path: str, pdf_path: str) -> bool:
+    """
+    使用 COM 接口直接调用 Microsoft Word 进行转换
+    这是最可靠的方法，不依赖可执行文件路径
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        # 尝试导入win32com
+        try:
+            import win32com.client
+            import pythoncom
+        except ImportError:
+            logger.warning("Microsoft Office COM: 需要安装 pywin32 包 (pip install pywin32)")
+            return False
+        
+        # 删除已存在的输出文件
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
+        
+        # 转换为绝对路径
+        docx_path = os.path.abspath(docx_path)
+        pdf_path = os.path.abspath(pdf_path)
+        
+        logger.info(f"Microsoft Office COM: 开始转换 {docx_path} -> {pdf_path}")
+        
+        # 初始化COM
+        pythoncom.CoInitialize()
+        
+        try:
+            # 创建Word应用程序对象
+            word_app = win32com.client.Dispatch("Word.Application")
+            word_app.Visible = False
+            word_app.DisplayAlerts = False
+            
+            try:
+                # 打开文档
+                doc = word_app.Documents.Open(docx_path)
+                
+                # 保存为PDF (wdFormatPDF = 17)
+                doc.SaveAs(pdf_path, FileFormat=17)
+                
+                # 关闭文档
+                doc.Close(SaveChanges=False)
+                
+                # 检查输出文件
+                if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+                    logger.info(f"Microsoft Office COM: 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
+                    return True
+                else:
+                    logger.warning("Microsoft Office COM: 转换完成但输出文件为空或不存在")
+                    return False
+                    
+            finally:
+                # 确保关闭Word应用程序
+                try:
+                    word_app.Quit()
+                except:
+                    pass
+                    
+        finally:
+            # 清理COM
+            pythoncom.CoUninitialize()
+            
+    except Exception as e:
+        logger.warning(f"Microsoft Office COM: 转换失败 - {str(e)}")
+        return False
+
+
+def _try_embedded_converter(docx_path: str, pdf_path: str) -> bool:
+    """
+    使用嵌入式转换器进行转换
+    这是一个可以打包的转换解决方案，不依赖外部软件
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        # 方法1: 使用python-docx + reportlab直接转换
+        try:
+            return _convert_with_reportlab(docx_path, pdf_path)
+        except Exception as e:
+            logger.warning(f"嵌入式转换器 (reportlab): 转换失败 - {str(e)}")
+        
+        # 方法2: 使用docx2pdf（如果可用）
+        try:
+            return _convert_with_docx2pdf(docx_path, pdf_path)
+        except Exception as e:
+            logger.warning(f"嵌入式转换器 (docx2pdf): 转换失败 - {str(e)}")
+        
+        # 方法3: 使用python-docx + weasyprint
+        try:
+            return _convert_with_weasyprint(docx_path, pdf_path)
+        except Exception as e:
+            logger.warning(f"嵌入式转换器 (weasyprint): 转换失败 - {str(e)}")
+        
+        return False
+        
+    except Exception as e:
+        logger.warning(f"嵌入式转换器: 转换失败 - {str(e)}")
+        return False
+
+
+def _convert_with_reportlab(docx_path: str, pdf_path: str) -> bool:
+    """
+    使用 python-docx + reportlab 进行转换
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        from docx import Document
+        from reportlab.lib.pagesizes import letter, A4
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import inch
+        from reportlab.lib import colors
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        import io
+        
+        logger.info(f"嵌入式转换器 (reportlab): 开始转换 {docx_path} -> {pdf_path}")
+        
+        # 加载docx文档
+        doc = Document(docx_path)
+        
+        # 创建PDF文档
+        pdf_doc = SimpleDocTemplate(pdf_path, pagesize=A4)
+        
+        # 获取样式
+        styles = getSampleStyleSheet()
+        
+        # 尝试注册中文字体
+        try:
+            # 在Windows上尝试使用系统字体
+            if platform.system() == 'Windows':
+                font_paths = [
+                    'C:/Windows/Fonts/simhei.ttf',  # 黑体
+                    'C:/Windows/Fonts/simsun.ttc',  # 宋体
+                    'C:/Windows/Fonts/msyh.ttc',    # 微软雅黑
+                ]
+                for font_path in font_paths:
+                    if os.path.exists(font_path):
+                        pdfmetrics.registerFont(TTFont('ChineseFont', font_path))
+                        break
+                        
+            # 创建支持中文的样式
+            chinese_style = ParagraphStyle(
+                'ChineseStyle',
+                parent=styles['Normal'],
+                fontName='ChineseFont' if 'ChineseFont' in [f.fontName for f in pdfmetrics.getRegisteredFontNames()] else 'Helvetica',
+                fontSize=12,
+                spaceAfter=12,
+            )
+        except:
+            chinese_style = styles['Normal']
+        
+        # 构建内容
+        story = []
+        
+        # 处理段落
+        for paragraph in doc.paragraphs:
+            if paragraph.text.strip():
+                try:
+                    p = Paragraph(paragraph.text, chinese_style)
+                    story.append(p)
+                    story.append(Spacer(1, 12))
+                except:
+                    # 如果中文处理失败，使用简化方式
+                    p = Paragraph(paragraph.text.encode('utf-8', errors='ignore').decode('utf-8'), styles['Normal'])
+                    story.append(p)
+                    story.append(Spacer(1, 12))
+        
+        # 处理表格
+        for table in doc.tables:
+            try:
+                table_data = []
+                for row in table.rows:
+                    row_data = []
+                    for cell in row.cells:
+                        row_data.append(cell.text)
+                    table_data.append(row_data)
+                
+                if table_data:
+                    t = Table(table_data)
+                    t.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, 0), 14),
+                        ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+                        ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black)
+                    ]))
+                    story.append(t)
+                    story.append(Spacer(1, 12))
+            except:
+                pass
+        
+        # 如果没有内容，添加默认内容
+        if not story:
+            story.append(Paragraph("文档转换完成", styles['Normal']))
+        
+        # 构建PDF
+        pdf_doc.build(story)
+        
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            logger.info(f"嵌入式转换器 (reportlab): 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
+            return True
+        else:
+            logger.warning("嵌入式转换器 (reportlab): 转换完成但输出文件为空或不存在")
+            return False
+            
+    except ImportError:
+        logger.warning("嵌入式转换器 (reportlab): 缺少必要的库 (python-docx, reportlab)")
+        return False
+    except Exception as e:
+        logger.warning(f"嵌入式转换器 (reportlab): 转换失败 - {str(e)}")
+        return False
+
+
+def _convert_with_docx2pdf(docx_path: str, pdf_path: str) -> bool:
+    """
+    使用 docx2pdf 进行转换
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        from docx2pdf import convert
+        
+        logger.info(f"嵌入式转换器 (docx2pdf): 开始转换 {docx_path} -> {pdf_path}")
+        
+        # 删除已存在的输出文件
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
+        
+        # 执行转换
+        convert(docx_path, pdf_path)
+        
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            logger.info(f"嵌入式转换器 (docx2pdf): 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
+            return True
+        else:
+            logger.warning("嵌入式转换器 (docx2pdf): 转换完成但输出文件为空或不存在")
+            return False
+            
+    except ImportError:
+        logger.warning("嵌入式转换器 (docx2pdf): docx2pdf 库未安装")
+        return False
+    except Exception as e:
+        logger.warning(f"嵌入式转换器 (docx2pdf): 转换失败 - {str(e)}")
+        return False
+
+
+def _convert_with_weasyprint(docx_path: str, pdf_path: str) -> bool:
+    """
+    使用 python-docx + weasyprint 进行转换
+    
+    Args:
+        docx_path (str): 输入的 docx 文件路径
+        pdf_path (str): 输出的 pdf 文件路径
+        
+    Returns:
+        bool: 是否成功转换
+    """
+    try:
+        from docx import Document
+        import weasyprint
+        
+        logger.info(f"嵌入式转换器 (weasyprint): 开始转换 {docx_path} -> {pdf_path}")
+        
+        # 加载docx文档
+        doc = Document(docx_path)
+        
+        # 构建HTML内容
+        html_content = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <style>
+                body { font-family: Arial, sans-serif; margin: 1in; }
+                p { margin-bottom: 12px; }
+                table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+                th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+                th { background-color: #f2f2f2; }
+            </style>
+        </head>
+        <body>
+        """
+        
+        # 添加段落
+        for paragraph in doc.paragraphs:
+            if paragraph.text.strip():
+                html_content += f"<p>{paragraph.text}</p>\n"
+        
+        # 添加表格
+        for table in doc.tables:
+            html_content += "<table>\n"
+            for i, row in enumerate(table.rows):
+                html_content += "<tr>\n"
+                for cell in row.cells:
+                    tag = "th" if i == 0 else "td"
+                    html_content += f"<{tag}>{cell.text}</{tag}>\n"
+                html_content += "</tr>\n"
+            html_content += "</table>\n"
+        
+        html_content += "</body></html>"
+        
+        # 转换为PDF
+        html_doc = weasyprint.HTML(string=html_content)
+        html_doc.write_pdf(pdf_path)
+        
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            logger.info(f"嵌入式转换器 (weasyprint): 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
+            return True
+        else:
+            logger.warning("嵌入式转换器 (weasyprint): 转换完成但输出文件为空或不存在")
+            return False
+            
+    except ImportError:
+        logger.warning("嵌入式转换器 (weasyprint): 缺少必要的库 (python-docx, weasyprint)")
+        return False
+    except Exception as e:
+        logger.warning(f"嵌入式转换器 (weasyprint): 转换失败 - {str(e)}")
+        return False
+
 
 def _try_pypandoc_conversion(docx_path: str, pdf_path: str) -> bool:
     """
@@ -323,33 +892,14 @@ def _try_microsoft_office_conversion(docx_path: str, pdf_path: str) -> bool:
             logger.warning("Microsoft Office: 仅在 Windows 系统上可用")
             return False
         
-        # 检查 Microsoft Office 是否可用
-        office_paths = [
-            'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office16\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office16\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office15\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office14\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office14\\WINWORD.EXE',
-            'WINWORD.EXE',
-            'winword.exe'
-        ]
+        # 首先尝试使用COM接口进行转换
+        try:
+            return _try_office_com_conversion(docx_path, pdf_path)
+        except Exception as com_error:
+            logger.warning(f"Microsoft Office COM: 转换失败 - {com_error}")
         
-        word_path = None
-        for path in office_paths:
-            try:
-                if os.path.exists(path):
-                    word_path = path
-                    logger.info(f"Microsoft Office: 找到 Word 可执行文件 {path}")
-                    break
-            except:
-                continue
+        # 如果COM失败，尝试查找Word可执行文件
+        word_path = _find_word_executable()
         
         if not word_path:
             logger.warning("Microsoft Office: 未安装或无法找到 Microsoft Word")
@@ -359,67 +909,8 @@ def _try_microsoft_office_conversion(docx_path: str, pdf_path: str) -> bool:
         if os.path.exists(pdf_path):
             os.remove(pdf_path)
         
-        # 创建 VBS 脚本来执行转换
-        import tempfile
-        
-        # 处理路径中的反斜杠，避免f-string语法错误
-        docx_path_escaped = docx_path.replace('\\', '\\\\')
-        pdf_path_escaped = pdf_path.replace('\\', '\\\\')
-        
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.vbs', delete=False, encoding='utf-8') as f:
-            vbs_script = f'''
-Set objWord = CreateObject("Word.Application")
-objWord.Visible = False
-objWord.DisplayAlerts = False
-
-On Error Resume Next
-
-Set objDoc = objWord.Documents.Open("{docx_path_escaped}")
-If Err.Number <> 0 Then
-    WScript.Echo "Error opening document: " & Err.Description
-    objWord.Quit
-    WScript.Quit 1
-End If
-
-objDoc.SaveAs "{pdf_path_escaped}", 17 ' 17 = PDF format
-If Err.Number <> 0 Then
-    WScript.Echo "Error saving as PDF: " & Err.Description
-    objDoc.Close False
-    objWord.Quit
-    WScript.Quit 1
-End If
-
-objDoc.Close False
-objWord.Quit
-WScript.Echo "Conversion completed successfully"
-'''
-            f.write(vbs_script)
-            vbs_file = f.name
-        
-        try:
-            # 执行 VBS 脚本
-            logger.info(f"Microsoft Office: 开始转换 {docx_path} -> {pdf_path}")
-            
-            result = subprocess.run(['cscript', '//NoLogo', vbs_file], 
-                                  capture_output=True, text=True, timeout=120)
-            
-            if result.returncode == 0:
-                if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
-                    logger.info(f"Microsoft Office: 转换成功，文件大小: {os.path.getsize(pdf_path)} 字节")
-                    return True
-                else:
-                    logger.warning("Microsoft Office: 转换完成但输出文件为空或不存在")
-                    return False
-            else:
-                logger.warning(f"Microsoft Office: 转换失败 - {result.stderr}")
-                return False
-                
-        finally:
-            # 清理临时文件
-            try:
-                os.remove(vbs_file)
-            except:
-                pass
+        # 创建改进的VBS脚本来执行转换
+        return _create_and_execute_vbs_script(docx_path, pdf_path)
                 
     except subprocess.TimeoutExpired:
         logger.warning("Microsoft Office: 转换超时")
@@ -489,30 +980,32 @@ def check_conversion_capabilities() -> dict:
     
     # 检查 Microsoft Office (仅限 Windows)
     if system == 'Windows':
-        office_paths = [
-            'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office16\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office16\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office15\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office15\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\root\\Office14\\WINWORD.EXE',
-            'C:\\Program Files\\Microsoft Office\\Office14\\WINWORD.EXE',
-            'C:\\Program Files (x86)\\Microsoft Office\\Office14\\WINWORD.EXE',
-            'WINWORD.EXE',
-            'winword.exe'
-        ]
-        
-        for path in office_paths:
+        # 首先检查COM接口是否可用
+        try:
+            import win32com.client
+            import pythoncom
+            pythoncom.CoInitialize()
             try:
-                if os.path.exists(path):
-                    capabilities['microsoft_office'] = True
-                    break
+                word_app = win32com.client.Dispatch("Word.Application")
+                word_app.Quit()
+                capabilities['microsoft_office'] = True
+                logger.info("Microsoft Office: COM接口可用")
             except:
-                continue
+                # COM失败，尝试查找可执行文件
+                word_path = _find_word_executable()
+                if word_path:
+                    capabilities['microsoft_office'] = True
+                    logger.info(f"Microsoft Office: 找到可执行文件 {word_path}")
+            finally:
+                pythoncom.CoUninitialize()
+        except ImportError:
+            # 没有pywin32，只能通过可执行文件检查
+            word_path = _find_word_executable()
+            if word_path:
+                capabilities['microsoft_office'] = True
+                logger.info(f"Microsoft Office: 找到可执行文件 {word_path} (建议安装pywin32以获得更好的支持)")
+        except:
+            pass
     
     # 检查 pypandoc
     try:
