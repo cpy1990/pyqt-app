@@ -3252,6 +3252,7 @@ class PONAResultDialog(QDialog):
                     kovats_index_col = None
                     linear_index_col = None
                     tol_index_col = None
+                    adjusted_rt_col = None
 
                     for col in lib_df.columns:
                         col_str = str(col).lower()
@@ -3269,6 +3270,8 @@ class PONAResultDialog(QDialog):
                             linear_index_col = col
                         elif '参考保留指数' in col_str and '±' in col_str:
                             tol_index_col = col
+                        elif '调整' in col_str and '保留时间' in col_str:
+                            adjusted_rt_col = col
 
                     # 打印识别的列（仅调试用）
                     # print(f"Identified columns:")
@@ -3287,8 +3290,8 @@ class PONAResultDialog(QDialog):
                             if '正构烷烃' in category:
                                 try:
                                     carbon_num = int(row[carbon_col_lib])
-                                    rt_value = float(row[rt_col])
-                                    reference_data.append((carbon_num, rt_value))
+                                    adjusted_rt_value = float(row[adjusted_rt_col])
+                                    reference_data.append((carbon_num, adjusted_rt_value))
                                 except (ValueError, TypeError):
                                     continue
 
@@ -3725,7 +3728,7 @@ class PONAResultDialog(QDialog):
             f"- 需调整: {needs_adjustment_count}<br>"
             f"- 错误: {error_count}<br>"
             f"- 未处理：{unprocessed_matches}<br>"
-            
+
             f"<b>匹配情况（峰面积百分比）</b><br><br>"
             f"匹配成功：{successful_area_percent:.1f}%<br>"
             f"- 参考峰: {reference_peak_area_percent:.1f}%<br>"
@@ -4397,6 +4400,7 @@ class PONAResultDialog(QDialog):
                 kovats_index_col = None
                 linear_index_col = None
                 tol_index_col = None
+                adjusted_rt_value = None
 
                 for col in lib_df.columns:
                     col_str = str(col).lower()
@@ -4414,37 +4418,20 @@ class PONAResultDialog(QDialog):
                         linear_index_col = col
                     elif '参考保留指数' in col_str and '±' in col_str:
                         tol_index_col = col
+                    elif '调整' in col_str and '保留时间' in col_str:
+                        adjusted_rt_col = col
 
-                # 从当前结果表格中读取正构烷烃的参考数据
-                # 遍历结果表格，查找"参考峰(正烷烃）"列中标记为正烷烃的数据
-                for row in range(self.results_table.rowCount()):
-                    # 获取参考峰列的值
-                    ref_peak_cell = self.results_table.item(row, self.ref_peak_col)
-                    if ref_peak_cell and ref_peak_cell.text() and ref_peak_cell.text() != "请选择...":
-                        ref_peak_name = ref_peak_cell.text().strip()
-
-                        # 检查是否为正构烷烃并获取碳数
-                        if ref_peak_name in self.carbon_numbers:
-                            carbon_num = self.carbon_numbers[ref_peak_name]
-
-                            # 获取保留时间（使用调整后的保留时间）
-                            rt_value = None
-
-                            # 查找并使用调整后的保留时间
-                            for i in range(1, self.results_table.columnCount()):
-                                header = self.results_table.horizontalHeaderItem(i).text()
-                                if "调整保留时间" in header:
-                                    rt_cell = self.results_table.item(row, i)
-                                    if rt_cell and rt_cell.text():
-                                        try:
-                                            rt_value = float(rt_cell.text())
-                                            break
-                                        except (ValueError, TypeError):
-                                            continue
-
-                            # 如果成功获取了保留时间，添加到参考数据
-                            if rt_value is not None:
-                                self.reference_data.append((carbon_num, rt_value))
+                # 提取正构烷烃的参考数据
+                if rt_col and category_col and carbon_col_lib:
+                    for _, row in lib_df.iterrows():
+                        category = str(row[category_col]).strip()
+                        if '正构烷烃' in category:
+                            try:
+                                carbon_num = int(row[carbon_col_lib])
+                                adjusted_rt_value = float(row[adjusted_rt_col])
+                                self.reference_data.append((carbon_num, adjusted_rt_value))
+                            except (ValueError, TypeError):
+                                continue
 
                 # 按保留时间排序参考数据
                 self.reference_data.sort(key=lambda x: x[1])
@@ -5479,7 +5466,7 @@ class PONAResultDialog(QDialog):
                         'row': row,
                         'rt': sample_rt
                     })
-                    print(f"Sample Row {row+1}: RT = {sample_rt:.3f}")
+                    logger.debug(f"Sample Row {row+1}: RT = {sample_rt:.3f}")
                 except (ValueError, TypeError):
                     continue
 
@@ -5503,7 +5490,7 @@ class PONAResultDialog(QDialog):
             sample_rt = sample['rt']
             row = sample['row']
 
-            print(f"\nChecking matches for Row {row+1} (RT={sample_rt:.3f}):")
+            logger.debug(f"\nChecking matches for Row {row+1} (RT={sample_rt:.3f}):")
 
             # 找到所有在误差范围内的参考峰
             possible_matches = []
@@ -5533,7 +5520,7 @@ class PONAResultDialog(QDialog):
                 possible_matches.sort(key=lambda x: x['difference'])
                 selections.extend(possible_matches)
             else:
-                print(f"    No matches found for Row {row+1}")
+                print(f"    No matches found for Row {row + 1}")
 
         print(f"\nTotal potential matches found: {total_matches}")
 

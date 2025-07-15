@@ -51,7 +51,7 @@ class PONADataProcessor(QObject):
         """
         try:
             self.progress_updated.emit(10, "正在加载标准库文件...")
-            
+
             if not os.path.exists(library_file_path):
                 raise FileNotFoundError(f"标准库文件不存在: {library_file_path}")
 
@@ -66,7 +66,7 @@ class PONADataProcessor(QObject):
 
             logger.info(f"成功加载标准库，共 {len(self.standard_library_data)} 条记录")
             logger.info(f"标准库列名: {list(self.standard_library_data.columns)}")
-            
+
             self.progress_updated.emit(20, f"标准库加载完成，共 {len(self.standard_library_data)} 条记录")
             return True
 
@@ -136,7 +136,7 @@ class PONADataProcessor(QObject):
             self.original_results = pd.DataFrame(data)
             logger.info(f"成功提取 {len(data)} 行分析结果")
             logger.info(f"原始数据列名: {list(self.original_results.columns)}")
-            
+
             self.progress_updated.emit(50, f"分析结果提取完成，共 {len(data)} 条记录")
             return True
 
@@ -164,19 +164,19 @@ class PONADataProcessor(QObject):
 
             # 步骤1: 匹配标准库信息
             enriched_data = self._enrich_with_standard_library()
-            
+
             self.progress_updated.emit(80, "正在计算增强列...")
-            
+
             # 步骤2: 计算增强列（百分比、元素含量等）
             self.processed_results = self._calculate_additional_columns(enriched_data)
-            
+
             # 步骤3: 生成处理元数据
             self._generate_processing_metadata()
-            
+
             logger.info(f"数据处理完成，处理后数据列数: {len(self.processed_results.columns)}")
             self.progress_updated.emit(100, "数据处理完成")
             self.processing_completed.emit()
-            
+
             return True
 
         except Exception as e:
@@ -222,7 +222,7 @@ class PONADataProcessor(QObject):
 
         # 为分析结果添加标准库字段
         enriched_data = self.original_results.copy()
-        
+
         # 移除可能冲突的列，避免与标准库字段冲突
         conflicting_columns = ['碳数（RI）', '碳数(RI)', '碳数 (RI)', '碳数 (RI)', '碳数RI']
         for col in conflicting_columns:
@@ -264,11 +264,13 @@ class PONADataProcessor(QObject):
             # 尝试从"匹配结果"列获取化合物名称
             match_result = str(row.get('匹配结果', '')).strip()
             if match_result and match_result != 'nan' and match_result != '请选择...':
-                found, lib_row, matched_key = self._find_best_library_match(match_result, library_index)
+                # 只取“/”前面的物质名称
+                compound_name = match_result.split('/')[0].strip()
+                found, lib_row, matched_key = self._find_best_library_match(compound_name, library_index)
                 if found:
                     matched = True
                     matched_count += 1
-                    match_info = f"匹配结果: {match_result} -> {matched_key}"
+                    match_info = f"匹配结果: {compound_name} -> {matched_key}"
 
                     # 填充标准库信息
                     for new_field, lib_field in library_fields.items():
@@ -279,7 +281,7 @@ class PONADataProcessor(QObject):
             if not matched:
                 ref_peak = str(row.get('参考峰 (正烷烃)', '')).strip()
                 if ref_peak and ref_peak != 'nan' and ref_peak != '请选择...':
-                    found, lib_row, matched_key = self._find_best_library_match(ref_peak, library_index)
+                    found, lib_row, matched_key = self._find_best_library_match(ref_peak, library_index, True)
                     if found:
                         matched = True
                         matched_count += 1
@@ -299,30 +301,23 @@ class PONADataProcessor(QObject):
         logger.info(f"成功匹配 {matched_count} 条化合物的标准库信息")
         return enriched_data
 
-    def _find_best_library_match(self, name_to_match, library_index):
+    def _find_best_library_match(self, name_to_match, library_index, partial_match=False):
         """
         在标准库中查找最佳匹配
-        
-        Args:
-            name_to_match (str): 要匹配的名称
-            library_index (dict): 标准库索引
-            
-        Returns:
-            tuple: (是否找到, 匹配的行, 匹配的键)
         """
         # 精确匹配
         if name_to_match in library_index:
             return True, library_index[name_to_match], name_to_match
-
-        # 尝试提取中文名称
-        chinese_name = self._extract_chinese_name_from_match_result(name_to_match)
-        if chinese_name and chinese_name in library_index:
-            return True, library_index[chinese_name], chinese_name
-
+        # # 尝试提取中文名称
+        # chinese_name = self._extract_chinese_name_from_match_result(name_to_match)
+        # if chinese_name and chinese_name in library_index:
+        #     return True, library_index[chinese_name], chinese_name
+        #
         # 部分匹配
-        for key in library_index.keys():
-            if name_to_match.lower() in key.lower() or key.lower() in name_to_match.lower():
-                return True, library_index[key], key
+        if partial_match:
+            for key in library_index.keys():
+                if name_to_match.lower() in key.lower() or key.lower() in name_to_match.lower():
+                    return True, library_index[key], key
 
         return False, None, None
 
@@ -380,7 +375,7 @@ class PONADataProcessor(QObject):
             # 检查是否已经存在原始的碳氢含量数据
             original_carbon_col = None
             original_hydrogen_col = None
-            
+
             for col in enriched_data.columns:
                 if '碳' in str(col) and ('含量' in str(col) or '%' in str(col)):
                     original_carbon_col = col
@@ -412,9 +407,10 @@ class PONADataProcessor(QObject):
 
             # 计算百分比
             self._calculate_percentages(result_data, valid_rows, area_column)
-            
+
             # 计算元素含量（保护原始碳氢含量数据）
-            self._calculate_element_content_protected(result_data, valid_rows, original_carbon_col, original_hydrogen_col)
+            self._calculate_element_content_protected(result_data, valid_rows, original_carbon_col,
+                                                      original_hydrogen_col)
 
             logger.info(f"百分比和元素含量列计算完成，基于 {len(valid_rows)} 行有效数据")
             return result_data
@@ -489,40 +485,40 @@ class PONADataProcessor(QObject):
             # 如果存在原始的碳氢含量数据，优先保护它们
             if original_carbon_col and original_hydrogen_col:
                 logger.info(f"检测到原始碳氢含量数据列: {original_carbon_col}, {original_hydrogen_col}")
-                
+
                 # 查找第一个有效的碳氢含量值
                 carbon_content = None
                 hydrogen_content = None
-                
+
                 # 遍历所有行查找有效的碳氢含量
                 for i in range(len(result_data)):
                     if carbon_content is None:
                         carbon_val = self._safe_float(result_data.iloc[i][original_carbon_col])
                         if carbon_val > 0:
                             carbon_content = carbon_val
-                            logger.info(f"从第{i+1}行获取碳含量: {carbon_content}")
-                    
+                            logger.info(f"从第{i + 1}行获取碳含量: {carbon_content}")
+
                     if hydrogen_content is None:
                         hydrogen_val = self._safe_float(result_data.iloc[i][original_hydrogen_col])
                         if hydrogen_val > 0:
                             hydrogen_content = hydrogen_val
-                            logger.info(f"从第{i+1}行获取氢含量: {hydrogen_content}")
-                    
+                            logger.info(f"从第{i + 1}行获取氢含量: {hydrogen_content}")
+
                     # 如果都找到了就停止
                     if carbon_content is not None and hydrogen_content is not None:
                         break
-                
+
                 # 如果找到了有效的碳氢含量，应用到所有有效行
                 if carbon_content is not None and carbon_content > 0:
                     for idx in valid_rows:
                         result_data.at[idx, '样品碳含量(C%)'] = round(carbon_content, 4)
                     logger.info(f"应用碳含量 {carbon_content:.4f}% 到 {len(valid_rows)} 行")
-                
+
                 if hydrogen_content is not None and hydrogen_content > 0:
                     for idx in valid_rows:
                         result_data.at[idx, '样品氢含量(H%)'] = round(hydrogen_content, 4)
                     logger.info(f"应用氢含量 {hydrogen_content:.4f}% 到 {len(valid_rows)} 行")
-                
+
                 # 如果成功获取了碳氢含量，直接返回，不需要重新计算
                 if carbon_content is not None and hydrogen_content is not None:
                     logger.info("使用原始碳氢含量数据，跳过重新计算")
@@ -610,8 +606,9 @@ class PONADataProcessor(QObject):
                     # 将计算得到的元素含量设置到所有有效行
                     for idx in valid_rows:
                         result_data.at[idx, col_name] = round(element_content, 4)
-                    
-                    logger.info(f"计算{element_name_mapping[element]}元素含量: {element_content:.4f}% (应用到{len(valid_rows)}行)")
+
+                    logger.info(
+                        f"计算{element_name_mapping[element]}元素含量: {element_content:.4f}% (应用到{len(valid_rows)}行)")
         else:
             logger.warning("总样品质量为0，无法计算元素含量")
 
@@ -673,4 +670,4 @@ class PONADataProcessor(QObject):
             'processing_complete': True
         }
 
-        logger.info(f"处理元数据: {self.processing_metadata}") 
+        logger.info(f"处理元数据: {self.processing_metadata}")

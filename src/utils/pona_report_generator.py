@@ -990,7 +990,7 @@ class PONAReportGenerator(QObject):
 
                 for i, paragraph in enumerate(doc.paragraphs):
                     if i < 10:  # 仅记录前10个段落，避免日志过大
-                        logger.info(f"段落 {i + 1}: {paragraph.text[:50]}...")
+                        logger.debug(f"段落 {i + 1}: {paragraph.text[:50]}...")
                     self._replace_placeholders_in_paragraph(paragraph)
 
                 logger.info("文档占位符替换完成")
@@ -1576,7 +1576,7 @@ class PONAReportGenerator(QObject):
                     except (ValueError, TypeError):
                         continue
             
-            logger.info(f"计算单体化合物个数: {count}")
+            logger.debug(f"计算单体化合物个数: {count}")
             return count
             
         except Exception as e:
@@ -1608,7 +1608,7 @@ class PONAReportGenerator(QObject):
                 if match_status in successful_statuses:
                     count += 1
             
-            logger.info(f"计算成功定性个数: {count}")
+            logger.debug(f"计算成功定性个数: {count}")
             return count
             
         except Exception as e:
@@ -1656,7 +1656,7 @@ class PONAReportGenerator(QObject):
             else:
                 percentage = 0.0
             
-            logger.info(f"计算峰面积百分比: 成功匹配峰面积={successful_peak_area:.4f}, 总峰面积={total_peak_area:.4f}, 百分比={percentage:.2f}%")
+            logger.debug(f"计算峰面积百分比: 成功匹配峰面积={successful_peak_area:.4f}, 总峰面积={total_peak_area:.4f}, 百分比={percentage:.2f}%")
             return percentage
             
         except Exception as e:
