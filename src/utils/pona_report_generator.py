@@ -1952,19 +1952,19 @@ class PONAReportGenerator(QObject):
             # 优先使用数据处理器的数据
             if self.data_processor is not None and self.analysis_results is not None:
                 logger.info("使用数据处理器提供的数据生成报告")
-            else:
-                logger.info("使用旧方式处理数据")
-                # 步骤1: 加载标准库
-                if not self.load_standard_library(library_file_path):
-                    return None
-
-                # 步骤2: 提取分析结果
-                if not self.extract_analysis_results(results_table):
-                    return None
-
-                # 步骤3: 从标准库匹配化合物信息
-                if not self.enrich_with_standard_library():
-                    return None
+            # else:
+                # logger.info("使用旧方式处理数据")
+                # # 步骤1: 加载标准库
+                # if not self.load_standard_library(library_file_path):
+                #     return None
+                #
+                # # 步骤2: 提取分析结果
+                # if not self.extract_analysis_results(results_table):
+                #     return None
+                #
+                # # 步骤3: 从标准库匹配化合物信息
+                # if not self.enrich_with_standard_library():
+                #     return None
 
             # 步骤4: 根据报告类型生成报告
             if report_type.lower() == "word":
@@ -2422,77 +2422,77 @@ class PONAReportGenerator(QObject):
             self.error_occurred.emit(error_msg)
             return None
 
-    def generate_word_report_with_excel_debug(self, output_path=None):
-        """
-        生成Word报告并同时生成Excel调试文件
-        
-        Args:
-            output_path (str, optional): Word报告输出路径
-            
-        Returns:
-            tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
-        """
-        try:
-            # 生成Word报告（不发送信号，避免重复弹框）
-            word_path = self.generate_word_report(output_path, emit_signal=False)
-            if not word_path:
-                return None, None
+    # def generate_word_report_with_excel_debug(self, output_path=None):
+    #     """
+    #     生成Word报告并同时生成Excel调试文件
+    #
+    #     Args:
+    #         output_path (str, optional): Word报告输出路径
+    #
+    #     Returns:
+    #         tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
+    #     """
+    #     try:
+    #         # 生成Word报告（不发送信号，避免重复弹框）
+    #         word_path = self.generate_word_report(output_path, emit_signal=False)
+    #         if not word_path:
+    #             return None, None
+    #
+    #         # 生成Excel调试文件
+    #         excel_debug_path = self.generate_excel_debug_file(word_path)
+    #
+    #         # 更新进度信息，显示两个文件路径
+    #         if excel_debug_path:
+    #             self.progress_updated.emit(100, f"报告生成完成\nWord报告: {os.path.basename(word_path)}\nExcel调试: {os.path.basename(excel_debug_path)}")
+    #             logger.info(f"Word报告和Excel调试文件生成完成: Word={word_path}, Excel={excel_debug_path}")
+    #             # 发送完成信号，传递元组
+    #             self.report_completed.emit((word_path, excel_debug_path))
+    #         else:
+    #             self.progress_updated.emit(100, f"Word报告生成完成，Excel调试文件生成失败\nWord报告: {os.path.basename(word_path)}")
+    #             logger.warning(f"Word报告生成成功但Excel调试文件生成失败: Word={word_path}")
+    #             # 发送完成信号，只有Word路径
+    #             self.report_completed.emit((word_path, None))
+    #
+    #         return word_path, excel_debug_path
+    #
+    #     except Exception as e:
+    #         error_msg = f"生成Word报告和Excel调试文件失败: {str(e)}"
+    #         logger.error(error_msg)
+    #         self.error_occurred.emit(error_msg)
+    #         return None, None
 
-            # 生成Excel调试文件
-            excel_debug_path = self.generate_excel_debug_file(word_path)
-            
-            # 更新进度信息，显示两个文件路径
-            if excel_debug_path:
-                self.progress_updated.emit(100, f"报告生成完成\nWord报告: {os.path.basename(word_path)}\nExcel调试: {os.path.basename(excel_debug_path)}")
-                logger.info(f"Word报告和Excel调试文件生成完成: Word={word_path}, Excel={excel_debug_path}")
-                # 发送完成信号，传递元组
-                self.report_completed.emit((word_path, excel_debug_path))
-            else:
-                self.progress_updated.emit(100, f"Word报告生成完成，Excel调试文件生成失败\nWord报告: {os.path.basename(word_path)}")
-                logger.warning(f"Word报告生成成功但Excel调试文件生成失败: Word={word_path}")
-                # 发送完成信号，只有Word路径
-                self.report_completed.emit((word_path, None))
-
-            return word_path, excel_debug_path
-
-        except Exception as e:
-            error_msg = f"生成Word报告和Excel调试文件失败: {str(e)}"
-            logger.error(error_msg)
-            self.error_occurred.emit(error_msg)
-            return None, None
-
-    def generate_report_from_table_with_debug(self, results_table, library_file_path, output_path=None):
-        """
-        从结果表格生成完整的PONA分析报告（包含Word报告和Excel调试文件）
-        
-        Args:
-            results_table: QTableWidget对象，包含分析结果
-            library_file_path (str): 标准库文件路径
-            output_path (str, optional): Word报告输出路径
-            
-        Returns:
-            tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
-        """
-        try:
-            # 步骤1: 加载标准库
-            if not self.load_standard_library(library_file_path):
-                return None, None
-
-            # 步骤2: 提取分析结果
-            if not self.extract_analysis_results(results_table):
-                return None, None
-
-            # 步骤3: 从标准库匹配化合物信息
-            if not self.enrich_with_standard_library():
-                return None, None
-
-            # 步骤4: 生成Word报告和Excel调试文件
-            return self.generate_word_report_with_excel_debug(output_path)
-
-        except Exception as e:
-            error_msg = f"生成报告过程中发生错误: {str(e)}"
-            logger.error(error_msg)
-            import traceback
-            logger.error(f"详细错误信息: {traceback.format_exc()}")
-            self.error_occurred.emit(error_msg)
-            return None, None
+    # def generate_report_from_table_with_debug(self, results_table, library_file_path, output_path=None):
+    #     """
+    #     从结果表格生成完整的PONA分析报告（包含Word报告和Excel调试文件）
+    #
+    #     Args:
+    #         results_table: QTableWidget对象，包含分析结果
+    #         library_file_path (str): 标准库文件路径
+    #         output_path (str, optional): Word报告输出路径
+    #
+    #     Returns:
+    #         tuple: (Word报告路径, Excel调试文件路径)，失败时返回(None, None)
+    #     """
+    #     try:
+    #         # 步骤1: 加载标准库
+    #         if not self.load_standard_library(library_file_path):
+    #             return None, None
+    #
+    #         # 步骤2: 提取分析结果
+    #         if not self.extract_analysis_results(results_table):
+    #             return None, None
+    #
+    #         # 步骤3: 从标准库匹配化合物信息
+    #         if not self.enrich_with_standard_library():
+    #             return None, None
+    #
+    #         # 步骤4: 生成Word报告和Excel调试文件
+    #         return self.generate_word_report_with_excel_debug(output_path)
+    #
+    #     except Exception as e:
+    #         error_msg = f"生成报告过程中发生错误: {str(e)}"
+    #         logger.error(error_msg)
+    #         import traceback
+    #         logger.error(f"详细错误信息: {traceback.format_exc()}")
+    #         self.error_occurred.emit(error_msg)
+    #         return None, None

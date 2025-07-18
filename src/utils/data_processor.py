@@ -39,12 +39,13 @@ class PONADataProcessor(QObject):
         self.processed_results = None  # 处理后的结果
         self.processing_metadata = {}  # 处理元数据
 
-    def load_standard_library(self, library_file_path):
+    def load_standard_library(self, library_file_path, library_name):
         """
         加载标准库文件
         
         Args:
             library_file_path (str): 标准库文件路径
+            library_name: sheet名称
             
         Returns:
             bool: 是否成功加载
@@ -57,14 +58,15 @@ class PONADataProcessor(QObject):
 
             # 尝试读取Excel文件
             try:
-                self.standard_library_data = pd.read_excel(library_file_path)
+                self.standard_library_data = pd.read_excel(library_file_path, sheet_name=library_name)
             except Exception as e:
                 raise ValueError(f"读取标准库文件失败: {str(e)}")
 
             if self.standard_library_data is None or len(self.standard_library_data) == 0:
                 raise ValueError("标准库文件为空或格式不正确")
 
-            logger.info(f"成功加载标准库，共 {len(self.standard_library_data)} 条记录")
+            logger.info(f"成功加载标准库，路径：{library_file_path}, sheet:{library_name}")
+            logger.info(f"一共 {len(self.standard_library_data)} 条记录")
             logger.info(f"标准库列名: {list(self.standard_library_data.columns)}")
 
             self.progress_updated.emit(20, f"标准库加载完成，共 {len(self.standard_library_data)} 条记录")
@@ -240,14 +242,12 @@ class PONADataProcessor(QObject):
         # 创建标准库索引，以化合物名称为键
         library_index = {}
         for _, row in self.standard_library_data.iterrows():
-            # 使用中文名称和英文名称作为索引
+            # 使用中文名称作为索引
             chinese_name = str(row.get('中文名称', '')).strip()
-            english_name = str(row.get('英文名称', '')).strip()
 
             if chinese_name and chinese_name != 'nan':
                 library_index[chinese_name] = row
-            if english_name and english_name != 'nan':
-                library_index[english_name] = row
+
 
         # 为分析结果添加标准库字段
         enriched_data = self.original_results.copy()

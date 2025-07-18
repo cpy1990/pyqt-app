@@ -4769,6 +4769,7 @@ class PONAResultDialog(QDialog):
             # 获取化合物标准库路径
             library_file_path = None
             sample_id = None
+            library_name = None
             if hasattr(self, 'parent') and self.parent():
                 parent_view = self.parent()
                 if hasattr(parent_view, 'library_combo') and parent_view.library_combo.currentData is not None:
@@ -4779,6 +4780,7 @@ class PONAResultDialog(QDialog):
 
                         if 0 <= lib_index < len(libraries):
                             library_file_path = libraries[lib_index].get('file_path')
+                            library_name = libraries[lib_index].get('name')
                     else:
                         # 备用方案：使用DataManager的新实例
                         from utils.data_manager import DataManager
@@ -4958,6 +4960,7 @@ class PONAResultDialog(QDialog):
                     report_paths = multi_generator.generate_selected_reports(
                         self.results_table,
                         library_file_path,
+                        library_name,
                         selected_report_types,
                         selected_formats,
                         base_output_path
