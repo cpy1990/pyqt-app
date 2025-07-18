@@ -1343,7 +1343,7 @@ class PONAReportGenerator(QObject):
             # 记录要填充的签发信息
             logger.info("准备填充的签发信息:")
             for field_name, field_value in signature_fields.items():
-                logger.info(f"  {field_name}: '{field_value}'")
+                logger.debug(f"  {field_name}: '{field_value}'")
 
             # 遍历表格，查找并填充各个签发信息字段
             for i, row in enumerate(table.rows):
@@ -1353,7 +1353,7 @@ class PONAReportGenerator(QObject):
                     # 检查每个签发信息字段
                     for field_name, field_value in signature_fields.items():
                         if field_name in cell_text:
-                            logger.info(f"找到{field_name}单元格: 行{i}, 列{j}, 内容: '{cell_text}'")
+                            logger.debug(f"找到{field_name}单元格: 行{i}, 列{j}, 内容: '{cell_text}'")
                             
                             # 尝试在右侧单元格填充数据
                             if j + 1 < len(row.cells):
@@ -1364,9 +1364,9 @@ class PONAReportGenerator(QObject):
                                 # 添加字段值
                                 if field_value:  # 只有当字段值不为空时才填充
                                     target_cell.paragraphs[0].add_run(field_value)
-                                    logger.info(f"已在右侧单元格填充{field_name}: '{field_value}'")
+                                    logger.debug(f"已在右侧单元格填充{field_name}: '{field_value}'")
                                 else:
-                                    logger.info(f"{field_name}字段为空，跳过填充")
+                                    logger.debug(f"{field_name}字段为空，跳过填充")
                             else:
                                 # 如果右侧没有单元格，尝试在同一单元格中替换或添加
                                 if field_value:
@@ -1375,7 +1375,7 @@ class PONAReportGenerator(QObject):
                                         paragraph.clear()
                                     # 重新添加标签和值
                                     cell.paragraphs[0].add_run(f"{field_name}: {field_value}")
-                                    logger.info(f"已在同一单元格填充{field_name}: '{field_value}'")
+                                    logger.debug(f"已在同一单元格填充{field_name}: '{field_value}'")
                             
                             break  # 找到匹配的字段后跳出内层循环
             
@@ -1462,7 +1462,7 @@ class PONAReportGenerator(QObject):
 
                             # 添加新内容（已去除空格）
                             cell.paragraphs[0].add_run(info_value)
-                            logger.info(f"填充样品信息: {table_field} -> '{info_value}'")
+                            logger.debug(f"填充样品信息: {table_field} -> '{info_value}'")
 
             # 如果上面的方法没有找到匹配的单元格，使用通用方法尝试匹配
             if len(cell_positions) == 0:
@@ -1488,7 +1488,7 @@ class PONAReportGenerator(QObject):
 
                                     # 添加新内容（已去除空格）
                                     target_cell.paragraphs[0].add_run(info_value)
-                                    logger.info(f"通用方法填充: {table_field} -> '{info_value}'")
+                                    logger.debug(f"通用方法填充: {table_field} -> '{info_value}'")
 
             logger.info("样品基本信息表格填充完成")
         except Exception as e:
@@ -1601,7 +1601,7 @@ class PONAReportGenerator(QObject):
             
             # 计算匹配状态为"参考峰"或"匹配成功"的行数
             count = 0
-            successful_statuses = ['参考峰', '匹配成功']
+            successful_statuses = ['匹配成功', '匹配完成', '参考峰', '校正匹配成功']
             
             for _, row in self.analysis_results.iterrows():
                 match_status = str(row.get(match_status_col, '')).strip()
@@ -1640,7 +1640,7 @@ class PONAReportGenerator(QObject):
             # 计算总峰面积和成功匹配的峰面积
             total_peak_area = 0.0
             successful_peak_area = 0.0
-            successful_statuses = ['参考峰', '匹配成功']
+            successful_statuses = ['匹配成功', '匹配完成', '参考峰', '校正匹配成功']
             
             for _, row in self.analysis_results.iterrows():
                 peak_area = self._safe_float(row.get(peak_area_col, 0))

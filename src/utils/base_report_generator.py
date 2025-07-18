@@ -203,7 +203,7 @@ class BaseReportGenerator(QObject):
                                 for paragraph in target_cell.paragraphs:
                                     paragraph.clear()
                                 target_cell.paragraphs[0].add_run(info_value)
-                                logger.info(f"填充样品信息: {table_field} -> '{info_value}'")
+                                logger.debug(f"填充样品信息: {table_field} -> '{info_value}'")
 
             logger.info("样品基本信息表格填充完成")
         except Exception as e:
