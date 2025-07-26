@@ -248,7 +248,6 @@ class PONADataProcessor(QObject):
             if chinese_name and chinese_name != 'nan':
                 library_index[chinese_name] = row
 
-
         # 为分析结果添加标准库字段
         enriched_data = self.original_results.copy()
 
@@ -470,14 +469,16 @@ class PONADataProcessor(QObject):
         for idx in valid_rows:
             row = result_data.loc[idx]
             area = float(row.get(area_column, 0))
+            area_percent_value = self._safe_float(row.get("峰面积百分比", 0)) / 100
             molecular_weight = self._safe_float(row.get('分子量  （四位小数）', 0))
             density = self._safe_float(row.get('密度（g/cm3）', 0))
             correction_factor = self._safe_float(row.get('质量校正因子', 1))
 
-            # 计算质量 = 峰面积 * 分子量 * 校正因子
-            mass = area * molecular_weight * correction_factor if molecular_weight > 0 and correction_factor > 0 else 0
+            # 计算质量Mi = 峰面积百分比 * 校正因子
+            # mass = area * molecular_weight * correction_factor if molecular_weight > 0 and correction_factor > 0 else 0
+            mass = area_percent_value * correction_factor
 
-            # 计算体积 = 质量 / 密度
+            # 计算体积Vi = 质量 / 密度
             volume = mass / density if density > 0 and mass > 0 else 0
 
             result_data.at[idx, 'mass_temp'] = mass
