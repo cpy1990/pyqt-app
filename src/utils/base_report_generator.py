@@ -969,7 +969,6 @@ class BaseReportGenerator(QObject):
 
             # 1. 计算研究法辛烷值(RON) - 基于质量百分比的加权平均
             if mass_percent_column and ron_column:
-                total_weight = 0.0
                 weighted_ron = 0.0
 
                 for idx in valid_rows:
@@ -980,19 +979,14 @@ class BaseReportGenerator(QObject):
                         weighted_ron += ron_value * mass_percent
                         # total_weight += mass_percent
 
-                if total_weight > 0:
-                    properties['ron'] = f"{weighted_ron:.2f}"
-                    logger.info(f"计算RON: {properties['ron']}")
-                else:
-                    properties['ron'] = ""
-                    logger.warning("无法计算RON，总权重为0")
+                properties['ron'] = f"{weighted_ron:.2f}"
+                logger.info(f"计算RON: {properties['ron']}")
             else:
                 properties['ron'] = ""
                 logger.warning(f"缺少RON计算所需列: 质量百分比={mass_percent_column}, RON={ron_column}")
 
             # 2. 计算马达法辛烷值(MON) - 基于质量百分比的加权平均
             if mass_percent_column and mon_column:
-                total_weight = 0.0
                 weighted_mon = 0.0
 
                 for idx in valid_rows:
@@ -1003,19 +997,14 @@ class BaseReportGenerator(QObject):
                         weighted_mon += mon_value * mass_percent
                         # total_weight += mass_percent
 
-                if total_weight > 0:
-                    properties['mon'] = f"{weighted_mon:.2f}"
-                    logger.info(f"计算MON: {properties['mon']}")
-                else:
-                    properties['mon'] = ""
-                    logger.warning("无法计算MON，总权重为0")
+                properties['mon'] = f"{weighted_mon:.2f}"
+                logger.info(f"计算MON: {properties['mon']}")
             else:
                 properties['mon'] = ""
                 logger.warning(f"缺少MON计算所需列: 质量百分比={mass_percent_column}, MON={mon_column}")
 
             # 3. 计算密度 - 基于质量百分比的加权平均
             if mass_percent_column and density_column:
-                total_weight = 0.0
                 weighted_density = 0.0
 
                 for idx in valid_rows:
@@ -1026,19 +1015,14 @@ class BaseReportGenerator(QObject):
                         weighted_density += density_value * mass_percent
                         # total_weight += mass_percent
 
-                if total_weight > 0:
-                    properties['density'] = f"{weighted_density:.4f}"
-                    logger.info(f"计算密度: {properties['density']}")
-                else:
-                    properties['density'] = ""
-                    logger.warning("无法计算密度，总权重为0")
+                properties['density'] = f"{weighted_density:.4f}"
+                logger.info(f"计算密度: {properties['density']}")
             else:
                 properties['density'] = ""
                 logger.warning(f"缺少密度计算所需列: 质量百分比={mass_percent_column}, 密度={density_column}")
 
             # 4. 计算芳潜含量 - 基于质量百分比的加权平均
             if mass_percent_column and aromatic_potential_column:
-                total_weight = 0.0
                 weighted_aromatic = 0.0
 
                 for idx in valid_rows:
@@ -1050,13 +1034,8 @@ class BaseReportGenerator(QObject):
                         weighted_aromatic += aromatic_value * mass_percent
                         # total_weight += mass_percent
 
-                if total_weight > 0:
-                    properties['aromatic_potential'] = f"{weighted_aromatic:.2f}"
-                    logger.info(
-                        f"计算芳潜含量: {properties['aromatic_potential']}")
-                else:
-                    properties['aromatic_potential'] = ""
-                    logger.warning("无法计算芳潜含量，总权重为0")
+                properties['aromatic_potential'] = f"{weighted_aromatic:.2f}"
+                logger.info(f"计算芳潜含量: {properties['aromatic_potential']}")
             else:
                 properties['aromatic_potential'] = ""
                 logger.warning(
@@ -1069,7 +1048,6 @@ class BaseReportGenerator(QObject):
             if carbon_content_value is None or pd.isna(carbon_content_value) or carbon_content_value <= 0:
                 logger.info("尝试基于分子式计算碳含量")
                 total_carbon_mass = 0.0
-                total_sample_mass = 0.0
                 atomic_weight_carbon = 12.01
 
                 for idx in valid_rows:
@@ -1091,9 +1069,8 @@ class BaseReportGenerator(QObject):
                         logger.debug(
                             f"行{idx}: 质量%={mass_percent:.4f}, 碳数={carbon_count}, 分子量={molecular_weight}, 碳贡献={carbon_contribution:.6f}")
 
-                if total_sample_mass > 0:
-                    carbon_content_value = total_carbon_mass * 100
-                    logger.info(f"基于分子式计算碳含量: {carbon_content_value:.4f}%")
+                carbon_content_value = total_carbon_mass * 100
+                logger.info(f"基于分子式计算碳含量: {carbon_content_value:.4f}%")
 
             if pd.notna(carbon_content_value) and carbon_content_value > 0:
                 properties['carbon_content'] = f"{carbon_content_value:.2f}"
@@ -1109,7 +1086,6 @@ class BaseReportGenerator(QObject):
             if hydrogen_content_value is None or pd.isna(hydrogen_content_value) or hydrogen_content_value <= 0:
                 logger.info("尝试基于分子式计算氢含量")
                 total_hydrogen_mass = 0.0
-                total_sample_mass = 0.0
                 atomic_weight_hydrogen = 1.008
 
                 for idx in valid_rows:
@@ -1131,9 +1107,8 @@ class BaseReportGenerator(QObject):
                         logger.debug(
                             f"行{idx}: 质量%={mass_percent:.4f}, 氢数={hydrogen_count}, 分子量={molecular_weight}, 氢贡献={hydrogen_contribution:.6f}")
 
-                if total_sample_mass > 0:
-                    hydrogen_content_value = total_hydrogen_mass * 100
-                    logger.info(f"基于分子式计算氢含量: {hydrogen_content_value:.4f}%")
+                hydrogen_content_value = total_hydrogen_mass * 100
+                logger.info(f"基于分子式计算氢含量: {hydrogen_content_value:.4f}%")
 
             if pd.notna(hydrogen_content_value) and hydrogen_content_value > 0:
                 properties['hydrogen_content'] = f"{hydrogen_content_value:.2f}"

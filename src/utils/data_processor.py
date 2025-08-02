@@ -205,32 +205,32 @@ class PONADataProcessor(QObject):
         """获取处理元数据"""
         return self.processing_metadata.copy()
 
-    # def export_processed_results_to_excel(self, output_dir="resources"):  # 新增方法
-    #     """
-    #     将处理后的结果导出为Excel文件，保存在指定目录（默认resources）
-    #     返回导出文件的完整路径，失败返回None
-    #     """
-    #     import pandas as pd
-    #     from datetime import datetime
-    #     import os
-    #     try:
-    #         if self.processed_results is None:
-    #             logger.error("没有可导出的处理结果数据")
-    #             return None
-    #         # 确保输出目录存在
-    #         if not os.path.exists(output_dir):
-    #             os.makedirs(output_dir)
-    #         # 生成文件名
-    #         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    #         file_name = f"PONA处理结果_{timestamp}.xlsx"
-    #         output_path = os.path.join(output_dir, file_name)
-    #         # 导出为Excel
-    #         self.processed_results.to_excel(output_path, index=False)
-    #         logger.info(f"处理结果已导出到: {output_path}")
-    #         return output_path
-    #     except Exception as e:
-    #         logger.error(f"导出处理结果到Excel失败: {str(e)}")
-    #         return None
+    def export_processed_results_to_excel(self, output_dir="resources"):  # 新增方法
+        """
+        将处理后的结果导出为Excel文件，保存在指定目录（默认resources）
+        返回导出文件的完整路径，失败返回None
+        """
+        import pandas as pd
+        from datetime import datetime
+        import os
+        try:
+            if self.processed_results is None:
+                logger.error("没有可导出的处理结果数据")
+                return None
+            # 确保输出目录存在
+            if not os.path.exists(output_dir):
+                os.makedirs(output_dir)
+            # 生成文件名
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            file_name = f"PONA处理结果_{timestamp}.xlsx"
+            output_path = os.path.join(output_dir, file_name)
+            # 导出为Excel
+            self.processed_results.to_excel(output_path, index=False)
+            logger.info(f"处理结果已导出到: {output_path}")
+            return output_path
+        except Exception as e:
+            logger.error(f"导出处理结果到Excel失败: {str(e)}")
+            return None
 
     def _enrich_with_standard_library(self):
         """
