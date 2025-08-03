@@ -457,9 +457,8 @@ class PONADataProcessor(QObject):
             return
 
         # 1. 计算峰面积百分比（只对有效行计算）
-        result_data.loc[valid_rows, '峰面积百分比'] = (
-                result_data.loc[valid_rows, area_column] / total_area * 100
-        ).round(4)
+        result_data.loc[valid_rows, '峰面积百分比'] = result_data.loc[valid_rows, area_column] / total_area * 100
+
 
         # 2. 计算质量百分比和体积百分比
         total_mass = 0
@@ -491,12 +490,12 @@ class PONADataProcessor(QObject):
         if total_mass > 0:
             for idx in valid_rows:
                 mass = result_data.at[idx, 'mass_temp']
-                result_data.at[idx, '质量百分比(m%)'] = round(mass / total_mass * 100, 4)
+                result_data.at[idx, '质量百分比(m%)'] = mass / total_mass * 100
 
         if total_volume > 0:
             for idx in valid_rows:
                 volume = result_data.at[idx, 'volume_temp']
-                result_data.at[idx, '体积百分比(v%)'] = round(volume / total_volume * 100, 4)
+                result_data.at[idx, '体积百分比(v%)'] = volume / total_volume * 100
 
         # 清理临时列
         result_data.drop(['mass_temp', 'volume_temp'], axis=1, inplace=True, errors='ignore')
@@ -541,12 +540,12 @@ class PONADataProcessor(QObject):
                 # 如果找到了有效的碳氢含量，应用到所有有效行
                 if carbon_content is not None and carbon_content > 0:
                     for idx in valid_rows:
-                        result_data.at[idx, '样品碳含量(C%)'] = round(carbon_content, 4)
+                        result_data.at[idx, '样品碳含量(C%)'] = carbon_content
                     logger.info(f"应用碳含量 {carbon_content:.4f}% 到 {len(valid_rows)} 行")
 
                 if hydrogen_content is not None and hydrogen_content > 0:
                     for idx in valid_rows:
-                        result_data.at[idx, '样品氢含量(H%)'] = round(hydrogen_content, 4)
+                        result_data.at[idx, '样品氢含量(H%)'] = hydrogen_content
                     logger.info(f"应用氢含量 {hydrogen_content:.4f}% 到 {len(valid_rows)} 行")
 
                 # 如果成功获取了碳氢含量，直接返回，不需要重新计算
@@ -635,7 +634,7 @@ class PONADataProcessor(QObject):
                     element_content = (total_element_masses[element] / total_sample_mass * 100)
                     # 将计算得到的元素含量设置到所有有效行
                     for idx in valid_rows:
-                        result_data.at[idx, col_name] = round(element_content, 4)
+                        result_data.at[idx, col_name] = element_content
 
                     logger.info(
                         f"计算{element_name_mapping[element]}元素含量: {element_content:.4f}% (应用到{len(valid_rows)}行)")
