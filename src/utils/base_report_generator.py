@@ -972,7 +972,7 @@ class BaseReportGenerator(QObject):
                 weighted_ron = 0.0
 
                 for idx in valid_rows:
-                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce') / 100
                     ron_value = pd.to_numeric(self.analysis_results.loc[idx, ron_column], errors='coerce')
 
                     if pd.notna(mass_percent) and pd.notna(ron_value) and mass_percent > 0:
@@ -990,7 +990,7 @@ class BaseReportGenerator(QObject):
                 weighted_mon = 0.0
 
                 for idx in valid_rows:
-                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce') / 100
                     mon_value = pd.to_numeric(self.analysis_results.loc[idx, mon_column], errors='coerce')
 
                     if pd.notna(mass_percent) and pd.notna(mon_value) and mass_percent > 0:
@@ -1008,7 +1008,7 @@ class BaseReportGenerator(QObject):
                 weighted_density = 0.0
 
                 for idx in valid_rows:
-                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce') / 100
                     density_value = pd.to_numeric(self.analysis_results.loc[idx, density_column], errors='coerce')
 
                     if pd.notna(mass_percent) and pd.notna(density_value) and mass_percent > 0:
@@ -1026,7 +1026,7 @@ class BaseReportGenerator(QObject):
                 weighted_aromatic = 0.0
 
                 for idx in valid_rows:
-                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce')
+                    mass_percent = pd.to_numeric(self.analysis_results.loc[idx, mass_percent_column], errors='coerce') / 100
                     aromatic_value = pd.to_numeric(self.analysis_results.loc[idx, aromatic_potential_column],
                                                    errors='coerce')
 
