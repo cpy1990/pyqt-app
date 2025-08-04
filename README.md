@@ -88,6 +88,9 @@ python build.py --clean --update-pyinstaller
 
 If you prefer to build manually:
 
+windows首先安装GTK环境：https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases
+
+
 1. Make sure PyInstaller is installed:
    ```bash
    pip install pyinstaller
@@ -99,7 +102,6 @@ If you prefer to build manually:
    ```
 3. Build Exe:
    ```bash
-   # pyinstaller -F -w --clean --paths=src --add-data "resources;resources" run.py
    pyinstaller run.spec --clean
    -w控制是否隐藏日志
    ```

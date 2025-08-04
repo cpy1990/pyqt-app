@@ -16,3 +16,7 @@ pywin32>=227; sys_platform == "win32"
 # 可选PDF转换依赖
 docx2pdf; sys_platform == "win32"
 weasyprint
+sip
+tinycss2
+cffi
+cairocffi
