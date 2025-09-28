@@ -403,7 +403,8 @@ class UserManagementPage(QWidget):
             self.table.setItem(0, 2, init_time_item)
             
             # 状态
-            status = '正常' if current_user.is_valid() else '已失效'
+            # status = '正常' if current_user.is_valid() else '已失效'
+            status = '正常'
             status_item = QTableWidgetItem(status)
             status_item.setTextAlignment(Qt.AlignCenter)
             status_item.setFlags(status_item.flags() & ~Qt.ItemIsEditable)

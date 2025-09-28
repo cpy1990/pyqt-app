@@ -180,14 +180,14 @@ class UserManager:
         user_definitions = [
             {
                 'username': 'admin',
-                'password': '000000',
+                'password': 'iDarNY3K',
                 'role': 'admin',
                 'valid_months': 4,
                 'is_active': True
             },
             {
                 'username': 'operator',
-                'password': '111111', 
+                'password': 'XXwY3pl0',
                 'role': 'operator',
                 'valid_months': 4,
                 'is_active': True
@@ -217,8 +217,8 @@ class UserManager:
             logger.warning(f"登录失败: 密码错误 - {username}")
             return False, "用户名或密码错误"
         
-        if not user.is_valid():
-            sys.exit(0)  # 用户无效，直接退出
+        # if not user.is_valid():
+        #     sys.exit(0)  # 用户无效，直接退出
         
         self.current_user = user
         logger.info(f"用户登录成功: {username}")
